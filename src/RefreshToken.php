@@ -6,6 +6,7 @@ namespace Componenta\Auth\Jwt;
 
 use Componenta\Auth\AuthenticationEvidence;
 use Componenta\Identity\UuidInterface;
+use Componenta\Stdlib\RandomToken;
 
 final readonly class RefreshToken implements \JsonSerializable
 {
@@ -77,8 +78,8 @@ final readonly class RefreshToken implements \JsonSerializable
         return $this->expiresAt <= $now;
     }
 
-    public static function validIdentifier(string $value): bool
+    public static function validIdentifier(#[\SensitiveParameter] string $value): bool
     {
-        return preg_match('/\A[a-f0-9]{64}\z/D', $value) === 1;
+        return RandomToken::matchesHex($value, 32);
     }
 }
