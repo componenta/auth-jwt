@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Auth\Jwt\Tests;
 
 use Componenta\Auth\AuthenticationEvidence;
+use Componenta\Auth\Jwt\DatabaseRefreshTokenHousekeeper;
 use Componenta\Auth\Jwt\DatabaseRefreshTokenStore;
 use Componenta\Auth\Jwt\RefreshToken;
 use Componenta\Auth\Jwt\RefreshTokenRotationStatus;
@@ -104,6 +105,42 @@ final class RefreshTokenStoreTest extends TestCase
                 1500,
             )->status,
         );
+    }
+
+    public function testCleanupRefreshesFamilyLockNonceAndRemovesExpiredHistory(): void
+    {
+        self::requireSqlite();
+        $database = SqliteDatabaseFixture::create();
+        $store = new DatabaseRefreshTokenStore($database);
+        $housekeeper = new DatabaseRefreshTokenHousekeeper($database);
+        $initial = new RefreshToken(
+            id: str_repeat('a', 64),
+            subjectId: Uuid::fromString('018f6d5d-3f7a-7a9b-8c2f-123456789abc'),
+            familyId: str_repeat('b', 64),
+            evidence: new AuthenticationEvidence(['password']),
+            expiresAt: 1500,
+            familyExpiresAt: 2000,
+        );
+        $store->storeInitial($initial);
+
+        $before = $database->select('lock_nonce')
+            ->from('auth_refresh_token_families')->run()->fetch();
+        self::assertIsArray($before);
+        self::assertIsString($before['lock_nonce']);
+        self::assertMatchesRegularExpression('/\A[a-f0-9]{32}\z/D', $before['lock_nonce']);
+
+        self::assertSame(0, $housekeeper->cleanup(1500));
+        self::assertSame([], $database->select('token_hash')->from('auth_refresh_tokens')->run()->fetchAll());
+        $after = $database->select('lock_nonce')
+            ->from('auth_refresh_token_families')->run()->fetch();
+        self::assertIsArray($after);
+        self::assertIsString($after['lock_nonce']);
+        self::assertMatchesRegularExpression('/\A[a-f0-9]{32}\z/D', $after['lock_nonce']);
+        self::assertNotSame($before['lock_nonce'], $after['lock_nonce']);
+
+        self::assertSame(1, $housekeeper->cleanup(2000));
+        self::assertSame(0, $housekeeper->cleanup(2000));
+        self::assertSame([], $database->select('lock_nonce')->from('auth_refresh_token_families')->run()->fetchAll());
     }
 
     private static function requireSqlite(): void

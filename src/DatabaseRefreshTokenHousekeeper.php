@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\Jwt;
 
+use Componenta\Stdlib\RandomToken;
 use Cycle\Database\DatabaseInterface;
 
 /** Bounded cleanup for expired refresh-token history and terminal families. */
@@ -223,6 +224,6 @@ final readonly class DatabaseRefreshTokenHousekeeper
 
     private static function lockNonce(): string
     {
-        return bin2hex(random_bytes(self::LOCK_NONCE_BYTES));
+        return RandomToken::generateHex(self::LOCK_NONCE_BYTES);
     }
 }
