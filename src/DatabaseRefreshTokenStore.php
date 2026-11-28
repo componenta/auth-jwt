@@ -7,6 +7,7 @@ namespace Componenta\Auth\Jwt;
 use Componenta\Auth\AuthenticationEvidence;
 use Componenta\Identity\Uuid;
 use Componenta\Identity\UuidInterface;
+use Componenta\Stdlib\RandomToken;
 use Cycle\Database\DatabaseInterface;
 
 /**
@@ -622,7 +623,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
 
     private static function lockNonce(): string
     {
-        return bin2hex(random_bytes(self::LOCK_NONCE_BYTES));
+        return RandomToken::generateHex(self::LOCK_NONCE_BYTES);
     }
 
     private static function hashToken(
