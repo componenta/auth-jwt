@@ -79,10 +79,6 @@ final readonly class RefreshHandler implements RequestHandlerInterface
             );
         }
 
-        $accessToken = $this->accessTokens->issue(
-            $identity,
-            $context->evidence,
-        );
         $response = $this->responses->createResponse(200);
         $rotated = $this->refreshTokens->rotate($tokenId);
 
@@ -123,6 +119,10 @@ final readonly class RefreshHandler implements RequestHandlerInterface
                     $this->deniedResponses->create($denial),
                 );
             }
+
+            // Sign after rotation and final admission so waiting for storage or
+            // a guard cannot consume the access token's advertised lifetime.
+            $accessToken = $this->accessTokens->issue($currentIdentity, $rotated->evidence);
 
             JsonResponseBody::write($response, [
                 'access_token' => $accessToken,

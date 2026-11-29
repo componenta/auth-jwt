@@ -78,6 +78,61 @@ final class RefreshHandlerFailureTest extends TestCase
         self::assertSame(0, $database->select()->from('auth_refresh_tokens')->where('revoked_at', null)->where('consumed_at', null)->count(), 'No unpublished refresh credential may remain active.');
     }
 
+    public function testAccessTokenLifetimeStartsAfterFinalAdmission(): void
+    {
+        if (!extension_loaded('pdo_sqlite')) {
+            self::markTestSkipped('pdo_sqlite is required.');
+        }
+        $database = SqliteDatabaseFixture::create();
+        $clock = new FrozenClock(1000, 'UTC');
+        $config = new JwtConfig(
+            issuer: 'https://issuer.example', audience: 'api',
+            accessTtl: 60, refreshTtl: 300, clockSkew: 0, refreshFamilyTtl: 600,
+        );
+        $store = new DatabaseRefreshTokenStore($database);
+        $tokens = new RefreshTokenManager($store, new RefreshTokenGenerator(), $config, $clock);
+        $identity = new readonly class((new UuidFactory())->generate()) implements IdentityInterface {
+            public function __construct(public UuidInterface $uuid) {}
+        };
+        $identities = $this->createStub(IdentityProviderInterface::class);
+        $identities->method('findByUuid')->willReturn($identity);
+        $guard = new class($clock) implements AuthenticationGuardInterface {
+            public int $calls = 0;
+            public function __construct(private FrozenClock $clock) {}
+            public function check(IdentityInterface $identity, AuthenticationEvidence $evidence): ?DeniedReasonInterface
+            {
+                if (++$this->calls === 2) {
+                    $this->clock->advance('+61 seconds');
+                }
+
+                return null;
+            }
+        };
+        $signer = new HmacSigner(str_repeat('s', 32));
+        $initial = $tokens->issue($identity->uuid, new AuthenticationEvidence(['password']));
+        $handler = new RefreshHandler(
+            $tokens, $identities, new AccessTokenIssuer($signer, $config, $clock),
+            $config, $this->createStub(DeniedResponseFactoryInterface::class), new Psr17Factory(), $guard,
+        );
+
+        $response = $handler->handle((new ServerRequest('POST', 'https://issuer.example/refresh'))
+            ->withParsedBody(['refresh_token' => $initial->id]));
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame(2, $guard->calls);
+        $body = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($body);
+        self::assertIsString($body['access_token']);
+        self::assertIsString($body['refresh_token']);
+        $claims = $signer->parse($body['access_token']);
+        self::assertNotNull($claims);
+        self::assertSame(1061, $claims->issuedAt);
+        self::assertSame(1121, $claims->expiresAt);
+        self::assertSame(60, $body['expires_in']);
+        self::assertNotNull($tokens->findActiveContext($body['refresh_token']));
+        self::assertNull($tokens->findActiveContext($initial->id));
+    }
+
     /** @return iterable<string, array{string}> */
     public static function finalDenialFailures(): iterable
     {

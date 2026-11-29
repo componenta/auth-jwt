@@ -72,3 +72,8 @@ identifier format.
 The clock argument replaces the former integer snapshot in the upcoming
 major release. Custom storage implementations must honor the same deadline
 contract.
+
+On refresh, access-token signing occurs after rotation and final account
+admission. A long storage wait or guard must not consume the access token's
+advertised lifetime before signing. Signing failures at that stage compensate
+the unpublished refresh successor, just like JSON and header failures.
