@@ -50,3 +50,9 @@ it does not traverse the internal signing configuration or expose key material.
 JSON response bodies use the shared `Componenta\Auth\Http\JsonResponseBody`.
 Encoding and stream failures abort publication with sanitized exceptions;
 credential lifecycle and compensation remain owned by the mechanism.
+
+After a successful refresh rotation, the handler owns the unpublished successor
+until the complete successful response is prepared. Every denied or exceptional
+exit attempts revocation exactly once, including failures preparing the denial
+response. A revocation failure propagates and prevents a successful response;
+this does not guarantee durable revocation while the store is unavailable.

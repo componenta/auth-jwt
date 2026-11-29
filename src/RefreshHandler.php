@@ -94,6 +94,7 @@ final readonly class RefreshHandler implements RequestHandlerInterface
 
         // Every operation after rotation belongs to the compensation scope,
         // including identity/guard checks and denial-response construction.
+        $published = false;
         try {
             if (
                 !$rotated->subjectId->equals($context->subjectId)
@@ -101,8 +102,6 @@ final readonly class RefreshHandler implements RequestHandlerInterface
                 || $rotated->evidence->capabilities
                     !== $context->evidence->capabilities
             ) {
-                $this->refreshTokens->revoke($rotated->id);
-
                 return $this->invalid();
             }
 
@@ -114,16 +113,12 @@ final readonly class RefreshHandler implements RequestHandlerInterface
                 $currentIdentity === null
                 || !$currentIdentity->uuid->equals($rotated->subjectId)
             ) {
-                $this->refreshTokens->revoke($rotated->id);
-
                 return $this->invalid();
             }
 
             $denial = $this->guard->check($currentIdentity, $rotated->evidence);
 
             if ($denial !== null) {
-                $this->refreshTokens->revoke($rotated->id);
-
                 return TokenResponseHeaders::apply(
                     $this->deniedResponses->create($denial),
                 );
@@ -136,10 +131,14 @@ final readonly class RefreshHandler implements RequestHandlerInterface
                 'expires_in' => $this->config->accessTtl,
             ]);
 
-            return TokenResponseHeaders::apply($response);
-        } catch (\Throwable $exception) {
-            $this->refreshTokens->revoke($rotated->id);
-            throw $exception;
+            $response = TokenResponseHeaders::apply($response);
+            $published = true;
+
+            return $response;
+        } finally {
+            if (!$published) {
+                $this->refreshTokens->revoke($rotated->id);
+            }
         }
     }
 
