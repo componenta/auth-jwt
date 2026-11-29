@@ -104,3 +104,11 @@ the unpublished refresh family. This is not atomic with network emission.
 
 Both response paths use RefreshTokenManager::isGrantCurrent() to verify the
 bearer's stored subject and evidence, as well as its expiration and active state.
+
+Unpublished refresh grants returned by the manager retain the known positive
+Unix time at which their issuance or rotation started. This metadata is not
+persisted and is optional for store-level token objects. Response compensation
+uses revokeUnpublished(): normal revocation uses the current injected clock;
+if the clock fails, the known issuance time is a conservative fallback marker,
+not a precise failure timestamp. Storage errors still propagate. The explicit
+logout/revoke operation retains its existing clock dependency.

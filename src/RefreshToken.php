@@ -22,6 +22,7 @@ final readonly class RefreshToken implements \JsonSerializable
         public int $expiresAt,
         public int $familyExpiresAt,
         public ?int $revokedAt = null,
+        public ?int $issuedAt = null,
     ) {
         if (!self::validIdentifier($this->id)) {
             throw new \InvalidArgumentException('Refresh token ID is invalid.');
@@ -48,10 +49,14 @@ final readonly class RefreshToken implements \JsonSerializable
             );
         }
 
+        if ($this->issuedAt !== null && ($this->issuedAt < 1 || $this->issuedAt >= $this->expiresAt)) {
+            throw new \InvalidArgumentException('Refresh token issuance time is invalid.');
+        }
+
         $this->revoked = $this->revokedAt !== null;
     }
 
-    /** @return array{id: string, subjectId: string, familyId: string, evidence: array{methods: non-empty-list<string>, capabilities: list<string>}, expiresAt: int, familyExpiresAt: int, revokedAt: int|null, revoked: bool} */
+    /** @return array{id: string, subjectId: string, familyId: string, evidence: array{methods: non-empty-list<string>, capabilities: list<string>}, expiresAt: int, familyExpiresAt: int, issuedAt: int|null, revokedAt: int|null, revoked: bool} */
     public function __debugInfo(): array
     {
         return [
@@ -61,12 +66,13 @@ final readonly class RefreshToken implements \JsonSerializable
             'evidence' => $this->evidence->__debugInfo(),
             'expiresAt' => $this->expiresAt,
             'familyExpiresAt' => $this->familyExpiresAt,
+            'issuedAt' => $this->issuedAt,
             'revokedAt' => $this->revokedAt,
             'revoked' => $this->revoked,
         ];
     }
 
-    /** @return array{id: string, subjectId: string, familyId: string, evidence: array{methods: non-empty-list<string>, capabilities: list<string>}, expiresAt: int, revokedAt: int|null, revoked: bool} */
+    /** @return array{id: string, subjectId: string, familyId: string, evidence: array{methods: non-empty-list<string>, capabilities: list<string>}, expiresAt: int, familyExpiresAt: int, issuedAt: int|null, revokedAt: int|null, revoked: bool} */
     #[\Override]
     public function jsonSerialize(): array
     {

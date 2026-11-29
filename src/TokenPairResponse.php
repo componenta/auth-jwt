@@ -43,7 +43,7 @@ final readonly class TokenPairResponse
 
             return $response;
         } catch (\Throwable $exception) {
-            $this->refreshTokens->revoke($refresh->id);
+            $this->refreshTokens->revokeUnpublished($refresh);
             throw $exception;
         }
     }

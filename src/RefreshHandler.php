@@ -53,7 +53,7 @@ final readonly class RefreshHandler implements RequestHandlerInterface
                 );
             }
 
-            $this->refreshTokens->revoke($result->id);
+            $this->refreshTokens->revokeUnpublished($result);
 
             return $this->invalid();
         }
@@ -150,7 +150,7 @@ final readonly class RefreshHandler implements RequestHandlerInterface
             return $response;
         } finally {
             if (!$published) {
-                $this->refreshTokens->revoke($rotated->id);
+                $this->refreshTokens->revokeUnpublished($rotated);
             }
         }
     }

@@ -34,6 +34,7 @@ final readonly class RefreshTokenManager
             evidence: $evidence,
             expiresAt: $now + $this->config->refreshTtl,
             familyExpiresAt: $now + $this->config->refreshFamilyTtl,
+            issuedAt: $now,
         );
         $this->store->storeInitial($token);
 
@@ -120,6 +121,22 @@ final readonly class RefreshTokenManager
         }
     }
 
+    /**
+     * Revoke the family of an unpublished grant. If the injected clock has
+     * failed, fall back to the grant's known issuance time so compensation
+     * still reaches storage. The caller must discard the staged response.
+     */
+    public function revokeUnpublished(#[\SensitiveParameter] RefreshToken $token): void
+    {
+        try {
+            $revokedAt = $this->now();
+        } catch (\Throwable $exception) {
+            $revokedAt = $token->issuedAt ?? throw $exception;
+        }
+
+        $this->store->revoke($token->id, $revokedAt);
+    }
+
     public function revokeAllForSubject(UuidInterface $subjectId): void
     {
         $this->store->revokeAllForSubject($subjectId, $this->now());
@@ -162,11 +179,22 @@ final readonly class RefreshTokenManager
             return new RefreshTokenExpired();
         }
 
-        return $token;
+        // The manager owns the observation used for later compensation;
+        // a custom store need not return in-memory issuance metadata.
+        return new RefreshToken(
+            $token->id, $token->subjectId, $token->familyId, $token->evidence,
+            $token->expiresAt, $token->familyExpiresAt,
+            issuedAt: $startedAt,
+        );
     }
 
     private function now(): int
     {
-        return $this->clock->now()->getTimestamp();
+        $now = $this->clock->now()->getTimestamp();
+        if ($now < 1) {
+            throw new \UnexpectedValueException('Refresh operation time must be positive.');
+        }
+
+        return $now;
     }
 }
