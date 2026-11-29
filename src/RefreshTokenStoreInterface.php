@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Auth\Jwt;
 
 use Componenta\Identity\UuidInterface;
+use Psr\Clock\ClockInterface;
 
 interface RefreshTokenStoreInterface
 {
@@ -13,19 +14,25 @@ interface RefreshTokenStoreInterface
         RefreshToken $token,
     ): void;
 
+    /** Read the deadline using the supplied clock after authoritative storage reads. */
     public function findActiveContext(
         #[\SensitiveParameter]
         string $tokenId,
-        int $now,
+        ClockInterface $clock,
     ): ?RefreshTokenContext;
 
+    /**
+     * Claim a live token and replace it atomically. Recheck deadlines after
+     * serialization and completion of the claim; a late claim must not return
+     * a usable successor. Use the same clock as the issuer.
+     */
     public function rotateAtomically(
         #[\SensitiveParameter]
         string $presentedTokenId,
         #[\SensitiveParameter]
         string $successorTokenId,
         int $successorExpiresAt,
-        int $now,
+        ClockInterface $clock,
     ): RefreshTokenRotationResult;
 
     public function revoke(

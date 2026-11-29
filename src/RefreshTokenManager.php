@@ -48,7 +48,7 @@ final readonly class RefreshTokenManager
             return null;
         }
 
-        return $this->store->findActiveContext($tokenId, $this->now());
+        return $this->store->findActiveContext($tokenId, $this->clock);
     }
 
     public function rotate(
@@ -66,7 +66,7 @@ final readonly class RefreshTokenManager
             $tokenId,
             $successorId,
             $successorExpiresAt,
-            $now,
+            $this->clock,
         );
 
         return match ($result->status) {

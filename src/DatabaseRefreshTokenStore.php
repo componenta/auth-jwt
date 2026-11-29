@@ -9,6 +9,7 @@ use Componenta\Identity\Uuid;
 use Componenta\Identity\UuidInterface;
 use Componenta\Stdlib\RandomToken;
 use Cycle\Database\DatabaseInterface;
+use Psr\Clock\ClockInterface;
 
 /**
  * SQL refresh-grant store with family-level serialization.
@@ -76,17 +77,13 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
     public function findActiveContext(
         #[\SensitiveParameter]
         string $tokenId,
-        int $now,
+        ClockInterface $clock,
     ): ?RefreshTokenContext {
         if (!self::validIdentifier($tokenId)) {
             return null;
         }
 
-        if ($now < 1) {
-            throw new \InvalidArgumentException(
-                'Refresh lookup time must be positive.',
-            );
-        }
+        $now = self::observeTime($clock);
 
         $token = $this->findToken(
             $this->database,
@@ -115,8 +112,12 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
             return null;
         }
 
+        // Reads may wait on a connection or database lock.
+        $now = self::observeTime($clock, $now);
+
         if (
-            self::nullableIntValue($family, $this->config->familyRevokedAtColumn) !== null
+            self::intValue($token, $this->config->expiresAtColumn) <= $now
+            || self::nullableIntValue($family, $this->config->familyRevokedAtColumn) !== null
             || self::nullableIntValue($family, $this->config->compromisedAtColumn) !== null
             || self::intValue(
                 $family,
@@ -156,7 +157,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
         #[\SensitiveParameter]
         string $successorTokenId,
         int $successorExpiresAt,
-        int $now,
+        ClockInterface $clock,
     ): RefreshTokenRotationResult {
         if (!self::validIdentifier($presentedTokenId)) {
             return RefreshTokenRotationResult::invalid();
@@ -168,10 +169,14 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
             );
         }
 
-        if ($now < 1 || $successorExpiresAt <= $now) {
+        $now = self::observeTime($clock);
+        if ($successorExpiresAt < 1) {
             throw new \InvalidArgumentException(
                 'Refresh rotation timestamps are invalid.',
             );
+        }
+        if ($successorExpiresAt <= $now) {
+            return RefreshTokenRotationResult::expired();
         }
 
         $presentedHash = self::hashToken($presentedTokenId);
@@ -186,7 +191,8 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
             $this->config->familyIdColumn,
         );
 
-        return $this->database->transaction(
+        $deadline = null;
+        $result = $this->database->transaction(
             function (
                 #[\SensitiveParameter]
                 DatabaseInterface $database,
@@ -194,8 +200,10 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                 $presentedHash,
                 $successorTokenId,
                 $successorExpiresAt,
-                $now,
+                $clock,
+                &$now,
                 $familyId,
+                &$deadline,
             ): RefreshTokenRotationResult {
                 $blocked = $this->claimActiveFamily($database, $familyId);
 
@@ -235,10 +243,11 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                     );
                 }
 
-                if (
-                    self::intValue($token, $this->config->expiresAtColumn)
-                    <= $now
-                ) {
+                // Check the real time after acquiring the family lock and
+                // reading the authoritative token and family.
+                $now = self::observeTime($clock, $now);
+                $presentedExpiresAt = self::intValue($token, $this->config->expiresAtColumn);
+                if ($presentedExpiresAt <= $now || $successorExpiresAt <= $now) {
                     return RefreshTokenRotationResult::expired();
                 }
 
@@ -304,6 +313,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                     $successorExpiresAt,
                     $familyExpiresAt,
                 );
+                $deadline = min($presentedExpiresAt, $actualSuccessorExpiresAt);
 
                 $database
                     ->insert($this->config->tokenTable)
@@ -334,6 +344,28 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                 ));
             },
         );
+
+        if ($result->status !== RefreshTokenRotationStatus::Rotated) {
+            return $result;
+        }
+
+        // The claim can complete only after the transaction returns. A late
+        // successor must not authorize access; revoke its family rather than
+        // reactivating a consumed bearer.
+        try {
+            $now = self::observeTime($clock, $now);
+        } catch (\Throwable $exception) {
+            $this->revoke($successorTokenId, $now);
+            throw $exception;
+        }
+
+        if ($deadline === null || $deadline <= $now) {
+            $this->revoke($successorTokenId, $now);
+
+            return RefreshTokenRotationResult::expired();
+        }
+
+        return $result;
     }
 
     #[\Override]
@@ -619,6 +651,16 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
         /** @var non-empty-list<string> $methods */
         /** @var list<string> $capabilities */
         return new AuthenticationEvidence($methods, $capabilities);
+    }
+
+    private static function observeTime(ClockInterface $clock, int $floor = 0): int
+    {
+        $now = max($floor, $clock->now()->getTimestamp());
+        if ($now < 1) {
+            throw new \InvalidArgumentException('Refresh operation time must be positive.');
+        }
+
+        return $now;
     }
 
     private static function lockNonce(): string

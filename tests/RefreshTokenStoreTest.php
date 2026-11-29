@@ -10,6 +10,7 @@ use Componenta\Auth\Jwt\DatabaseRefreshTokenStore;
 use Componenta\Auth\Jwt\RefreshToken;
 use Componenta\Auth\Jwt\RefreshTokenRotationStatus;
 use Componenta\Auth\Jwt\Tests\Support\SqliteDatabaseFixture;
+use Componenta\Clock\FrozenClock;
 use Componenta\Identity\Uuid;
 use PHPUnit\Framework\TestCase;
 
@@ -38,7 +39,7 @@ final class RefreshTokenStoreTest extends TestCase
         );
         $store->storeInitial($initial);
 
-        $context = $store->findActiveContext($initial->id, 1000);
+        $context = $store->findActiveContext($initial->id, new FrozenClock(1000, 'UTC'));
         self::assertNotNull($context);
         self::assertSame($evidence->methods, $context->evidence->methods);
 
@@ -46,7 +47,7 @@ final class RefreshTokenStoreTest extends TestCase
             $initial->id,
             str_repeat('c', 64),
             3000,
-            1001,
+            new FrozenClock(1001, 'UTC'),
         );
 
         self::assertSame(
@@ -64,7 +65,7 @@ final class RefreshTokenStoreTest extends TestCase
             $initial->id,
             str_repeat('d', 64),
             4000,
-            1002,
+            new FrozenClock(1002, 'UTC'),
         );
 
         self::assertSame(
@@ -72,7 +73,7 @@ final class RefreshTokenStoreTest extends TestCase
             $replay->status,
         );
         self::assertNull(
-            $store->findActiveContext(str_repeat('c', 64), 1003),
+            $store->findActiveContext(str_repeat('c', 64), new FrozenClock(1003, 'UTC')),
         );
     }
 
@@ -95,14 +96,14 @@ final class RefreshTokenStoreTest extends TestCase
         );
         $store->storeInitial($initial);
 
-        self::assertNull($store->findActiveContext($initial->id, 1500));
+        self::assertNull($store->findActiveContext($initial->id, new FrozenClock(1500, 'UTC')));
         self::assertSame(
             RefreshTokenRotationStatus::Expired,
             $store->rotateAtomically(
                 $initial->id,
                 str_repeat('c', 64),
                 3000,
-                1500,
+                new FrozenClock(1500, 'UTC'),
             )->status,
         );
     }

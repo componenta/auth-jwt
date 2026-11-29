@@ -30,6 +30,7 @@ use Componenta\Identity\UuidInterface;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use Nyholm\Psr7\Response;
+use Psr\Clock\ClockInterface;
 use Psr\Http\Message\ResponseInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -104,14 +105,14 @@ final class RefreshHandlerFailureTest extends TestCase
 
         $store = $this->createMock(RefreshTokenStoreInterface::class);
         $store->method('findActiveContext')->willReturnCallback(
-            static function (string $id, int $now) use ($presented, $identity, $evidence, &$successor, &$active): ?RefreshTokenContext {
+            static function (string $id, ClockInterface $clock) use ($presented, $identity, $evidence, &$successor, &$active): ?RefreshTokenContext {
                 return $id === $presented || ($active && $id === $successor)
                     ? new RefreshTokenContext($identity->uuid, $evidence)
                     : null;
             },
         );
         $store->expects(self::once())->method('rotateAtomically')->willReturnCallback(
-            static function (string $oldId, string $newId, int $expiry, int $now) use ($presented, $family, $identity, $evidence, &$successor, &$active): RefreshTokenRotationResult {
+            static function (string $oldId, string $newId, int $expiry, ClockInterface $clock) use ($presented, $family, $identity, $evidence, &$successor, &$active): RefreshTokenRotationResult {
                 self::assertSame($presented, $oldId);
                 $successor = $newId;
                 $active = true;
