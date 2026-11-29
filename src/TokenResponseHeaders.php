@@ -15,15 +15,13 @@ final class TokenResponseHeaders
         #[\SensitiveParameter]
         ResponseInterface $response,
     ): ResponseInterface {
-        return CredentialResponseHeaders::apply($response)
-            ->withHeader('Content-Type', 'application/json');
+        return CredentialResponseHeaders::applyJson($response);
     }
 
     public static function applyEmpty(
         #[\SensitiveParameter]
         ResponseInterface $response,
     ): ResponseInterface {
-        return CredentialResponseHeaders::apply($response)
-            ->withoutHeader('Content-Type');
+        return CredentialResponseHeaders::applyEmpty($response);
     }
 }

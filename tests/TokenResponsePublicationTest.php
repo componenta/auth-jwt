@@ -134,7 +134,9 @@ final class TokenResponsePublicationTest extends TestCase
             self::assertInstanceOf(\RuntimeException::class, $failureObserved,
                 'A truncated token response must not be published as success.');
             if ($mode === 'header-failure') {
-                self::assertSame($failure, $failureObserved);
+                self::assertInstanceOf(\Componenta\Auth\Http\Exception\TransportException::class, $failureObserved);
+                self::assertSame('Could not apply authentication response headers.', $failureObserved->getMessage());
+                self::assertNull($failureObserved->getPrevious());
                 $staged = json_decode($sink->body, true, flags: JSON_THROW_ON_ERROR);
                 self::assertIsString($staged['refresh_token']);
                 self::assertNull($tokens->findActiveContext($staged['refresh_token']));
