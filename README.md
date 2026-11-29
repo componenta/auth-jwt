@@ -56,3 +56,19 @@ until the complete successful response is prepared. Every denied or exceptional
 exit attempts revocation exactly once, including failures preparing the denial
 response. A revocation failure propagates and prevents a successful response;
 this does not guarantee durable revocation while the store is unavailable.
+
+### Refresh token storage contract
+
+`RefreshTokenStoreInterface::findActiveContext()` and `rotateAtomically()`
+receive the issuer's PSR-20 clock, not a timestamp captured before database I/O.
+A lookup rechecks expiry after the authoritative reads. Rotation checks again
+after the family lock and after transaction completion. A late claim does not
+return a usable successor; a successor already committed is revoked with its
+family. Previously consumed credentials are never restored. A storage or
+compensation failure propagates instead of being reported as successful
+authentication. Store and manager use the same exact 32-byte lowercase hex
+identifier format.
+
+The clock argument replaces the former integer snapshot in the upcoming
+major release. Custom storage implementations must honor the same deadline
+contract.

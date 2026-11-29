@@ -144,6 +144,36 @@ final class RefreshTokenStoreTest extends TestCase
         self::assertSame([], $database->select('lock_nonce')->from('auth_refresh_token_families')->run()->fetchAll());
     }
 
+    public function testStoreRejectsNonCanonicalSuccessorWithoutConsumingThePresentedToken(): void
+    {
+        self::requireSqlite();
+        $store = new DatabaseRefreshTokenStore(SqliteDatabaseFixture::create());
+        $clock = new FrozenClock(1000, 'UTC');
+        $initial = new RefreshToken(
+            str_repeat('a', 64),
+            Uuid::fromString('018f6d5d-3f7a-7a9b-8c2f-123456789abc'),
+            str_repeat('b', 64),
+            new AuthenticationEvidence(['password']),
+            1500,
+            2000,
+        );
+        $store->storeInitial($initial);
+
+        foreach ([str_repeat('c', 62), str_repeat('c', 66), str_repeat('C', 64)] as $invalid) {
+            try {
+                $store->rotateAtomically($initial->id, $invalid, 1800, $clock);
+                self::fail('The store accepted an invalid successor credential.');
+            } catch (\InvalidArgumentException $exception) {
+                self::assertSame('Successor refresh token ID is invalid.', $exception->getMessage());
+            }
+            self::assertNotNull($store->findActiveContext($initial->id, $clock));
+        }
+
+        $successor = $store->rotateAtomically($initial->id, str_repeat('c', 64), 1800, $clock);
+        self::assertSame(RefreshTokenRotationStatus::Rotated, $successor->status);
+        self::assertNotNull($store->findActiveContext(str_repeat('c', 64), $clock));
+    }
+
     private static function requireSqlite(): void
     {
         if (!extension_loaded('pdo_sqlite')) {

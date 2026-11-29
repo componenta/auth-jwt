@@ -79,7 +79,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
         string $tokenId,
         ClockInterface $clock,
     ): ?RefreshTokenContext {
-        if (!self::validIdentifier($tokenId)) {
+        if (!RefreshToken::validIdentifier($tokenId)) {
             return null;
         }
 
@@ -159,11 +159,11 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
         int $successorExpiresAt,
         ClockInterface $clock,
     ): RefreshTokenRotationResult {
-        if (!self::validIdentifier($presentedTokenId)) {
+        if (!RefreshToken::validIdentifier($presentedTokenId)) {
             return RefreshTokenRotationResult::invalid();
         }
 
-        if (!self::validIdentifier($successorTokenId)) {
+        if (!RefreshToken::validIdentifier($successorTokenId)) {
             throw new \InvalidArgumentException(
                 'Successor refresh token ID is invalid.',
             );
@@ -374,7 +374,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
         string $tokenId,
         int $revokedAt,
     ): void {
-        if (!self::validIdentifier($tokenId)) {
+        if (!RefreshToken::validIdentifier($tokenId)) {
             return;
         }
 
@@ -673,14 +673,6 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
         string $tokenId,
     ): string {
         return hash('sha256', $tokenId);
-    }
-
-    private static function validIdentifier(
-        #[\SensitiveParameter]
-        string $value,
-    ): bool {
-        return preg_match('/\A[a-f0-9]{64,128}\z/D', $value) === 1
-            && strlen($value) % 2 === 0;
     }
 
     /** @param array<array-key, mixed> $row */
