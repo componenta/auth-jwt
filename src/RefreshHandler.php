@@ -122,7 +122,7 @@ final readonly class RefreshHandler implements RequestHandlerInterface
 
             // Admission itself may have waited past the successor's deadline,
             // or another request may have revoked the family in the meantime.
-            if ($this->refreshTokens->findActiveContext($rotated->id) === null) {
+            if (!$this->refreshTokens->isGrantCurrent($rotated)) {
                 return $this->invalid();
             }
 
@@ -141,13 +141,7 @@ final readonly class RefreshHandler implements RequestHandlerInterface
 
             // The staged response must be discarded on a late failure.
             // Do not return a denial that might reuse its mutable body stream.
-            $latest = $this->refreshTokens->findActiveContext($rotated->id);
-            if (
-                $latest === null
-                || !$latest->subjectId->equals($rotated->subjectId)
-                || $latest->evidence->methods !== $rotated->evidence->methods
-                || $latest->evidence->capabilities !== $rotated->evidence->capabilities
-            ) {
+            if (!$this->refreshTokens->isGrantCurrent($rotated)) {
                 throw new \RuntimeException('Refresh token is no longer current at publication.');
             }
             $this->accessTokens->assertCurrent($accessToken);

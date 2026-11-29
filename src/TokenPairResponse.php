@@ -36,26 +36,15 @@ final readonly class TokenPairResponse
             ]);
 
             $response = TokenResponseHeaders::apply($response);
-            $this->assertRefreshCurrent($refresh);
+            if (!$this->refreshTokens->isGrantCurrent($refresh)) {
+                throw new \RuntimeException('Refresh token is no longer current at publication.');
+            }
             $this->accessTokens->assertCurrent($accessToken);
 
             return $response;
         } catch (\Throwable $exception) {
             $this->refreshTokens->revoke($refresh->id);
             throw $exception;
-        }
-    }
-
-    private function assertRefreshCurrent(#[\SensitiveParameter] RefreshToken $refresh): void
-    {
-        $context = $this->refreshTokens->findActiveContext($refresh->id);
-        if (
-            $context === null
-            || !$context->subjectId->equals($refresh->subjectId)
-            || $context->evidence->methods !== $refresh->evidence->methods
-            || $context->evidence->capabilities !== $refresh->evidence->capabilities
-        ) {
-            throw new \RuntimeException('Refresh token is no longer current at publication.');
         }
     }
 }

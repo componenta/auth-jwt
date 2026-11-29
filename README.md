@@ -101,3 +101,6 @@ calculate expires_in from the remaining access-token lifetime when staging the
 JSON body, then check the refresh context and access deadline after preparing
 response headers. A late failure discards the staged response and compensates
 the unpublished refresh family. This is not atomic with network emission.
+
+Both response paths use RefreshTokenManager::isGrantCurrent() to verify the
+bearer's stored subject and evidence, as well as its expiration and active state.
