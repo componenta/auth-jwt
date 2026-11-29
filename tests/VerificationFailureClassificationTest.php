@@ -84,6 +84,42 @@ final class VerificationFailureClassificationTest extends TestCase
         }
     }
 
+    public function testVerificationErrorTraceRedactsConfigurationAndBearer(): void
+    {
+        $token = self::token(1000);
+        $parser = $this->createMock(Parser::class);
+        $parser->expects(self::once())->method('parse')->willThrowException(new \RuntimeException('Synthetic parsing outage.'));
+        $configuration = Configuration::forSymmetricSigner(new Sha256(), InMemory::plainText(self::KEY))->withParser($parser);
+        $previous = ini_get('zend.exception_ignore_args');
+        self::assertIsString($previous);
+        if (ini_set('zend.exception_ignore_args', '0') === false) {
+            self::markTestSkipped('Exception argument collection cannot be enabled.');
+        }
+        $caught = null;
+        try {
+            VerifiedClaimsParser::parse($configuration, $token);
+        } catch (\RuntimeException $exception) {
+            $caught = $exception;
+        } finally {
+            ini_set('zend.exception_ignore_args', $previous);
+        }
+
+        self::assertInstanceOf(\RuntimeException::class, $caught);
+        self::assertSame('JWT verification could not be completed.', $caught->getMessage());
+        self::assertNull($caught->getPrevious());
+        $frames = array_values(array_filter(
+            $caught->getTrace(),
+            static fn(array $frame): bool => ($frame['class'] ?? null) === VerifiedClaimsParser::class
+                && $frame['function'] === 'parse',
+        ));
+        self::assertCount(1, $frames);
+        self::assertCount(2, $frames[0]['args']);
+        self::assertInstanceOf(\SensitiveParameterValue::class, $frames[0]['args'][0]);
+        self::assertInstanceOf(\SensitiveParameterValue::class, $frames[0]['args'][1]);
+        self::assertStringNotContainsString($token, $caught->getTraceAsString());
+        self::assertStringNotContainsString(self::KEY, $caught->getTraceAsString());
+    }
+
     private static function token(mixed $issuedAt): string
     {
         $headers = ['alg' => 'HS256', 'typ' => 'at+jwt'];

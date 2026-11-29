@@ -21,6 +21,7 @@ final class VerifiedClaimsParser
     private function __construct() {}
 
     public static function parse(
+        #[\SensitiveParameter]
         Configuration $configuration,
         #[\SensitiveParameter]
         string $token,
