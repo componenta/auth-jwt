@@ -191,8 +191,8 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
             $this->config->familyIdColumn,
         );
 
-        $deadline = null;
-        $result = $this->database->transaction(
+        [$result, $deadline, $now] = $this->database->transaction(
+            /** @return array{RefreshTokenRotationResult, int|null, int} */
             function (
                 #[\SensitiveParameter]
                 DatabaseInterface $database,
@@ -201,20 +201,19 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                 $successorTokenId,
                 $successorExpiresAt,
                 $clock,
-                &$now,
+                $now,
                 $familyId,
-                &$deadline,
-            ): RefreshTokenRotationResult {
+            ): array {
                 $blocked = $this->claimActiveFamily($database, $familyId);
 
                 if ($blocked !== null) {
-                    return match ($blocked) {
+                    return [match ($blocked) {
                         RefreshTokenRotationStatus::Reused => RefreshTokenRotationResult::reused(),
                         RefreshTokenRotationStatus::Invalid => RefreshTokenRotationResult::invalid(),
                         default => throw new \LogicException(
                             'Unexpected refresh-family claim status.',
                         ),
-                    };
+                    }, null, $now];
                 }
 
                 $family = $this->findFamily($database, $familyId);
@@ -231,7 +230,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                     // Bounded housekeeping may prune a bearer after its own
                     // expiry while rotation waits for family serialization.
                     // Missing credential state always fails closed.
-                    return RefreshTokenRotationResult::invalid();
+                    return [RefreshTokenRotationResult::invalid(), null, $now];
                 }
 
                 if (
@@ -248,7 +247,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                 $now = self::observeTime($clock, $now);
                 $presentedExpiresAt = self::intValue($token, $this->config->expiresAtColumn);
                 if ($presentedExpiresAt <= $now || $successorExpiresAt <= $now) {
-                    return RefreshTokenRotationResult::expired();
+                    return [RefreshTokenRotationResult::expired(), null, $now];
                 }
 
                 if (self::nullableIntValue(
@@ -257,14 +256,14 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                 ) !== null) {
                     $this->compromiseFamily($database, $familyId, $now);
 
-                    return RefreshTokenRotationResult::reused();
+                    return [RefreshTokenRotationResult::reused(), null, $now];
                 }
 
                 if (self::nullableIntValue(
                     $token,
                     $this->config->revokedAtColumn,
                 ) !== null) {
-                    return RefreshTokenRotationResult::invalid();
+                    return [RefreshTokenRotationResult::invalid(), null, $now];
                 }
 
                 $affected = $database
@@ -306,7 +305,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                 );
 
                 if ($familyExpiresAt <= $now) {
-                    return RefreshTokenRotationResult::expired();
+                    return [RefreshTokenRotationResult::expired(), null, $now];
                 }
 
                 $actualSuccessorExpiresAt = min(
@@ -329,7 +328,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                     ])
                     ->run();
 
-                return RefreshTokenRotationResult::rotated(new RefreshToken(
+                return [RefreshTokenRotationResult::rotated(new RefreshToken(
                     id: $successorTokenId,
                     subjectId: $subjectId,
                     familyId: $familyId,
@@ -341,7 +340,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                     ),
                     expiresAt: $actualSuccessorExpiresAt,
                     familyExpiresAt: $familyExpiresAt,
-                ));
+                )), $deadline, $now];
             },
         );
 
@@ -653,6 +652,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
         return new AuthenticationEvidence($methods, $capabilities);
     }
 
+    /** @phpstan-impure */
     private static function observeTime(ClockInterface $clock, int $floor = 0): int
     {
         $now = max($floor, $clock->now()->getTimestamp());
