@@ -93,3 +93,11 @@ propagates; no success is returned.
 Access-token authentication rechecks expiration after resolving the identity,
 using the same configured clock skew and never moving the expiry check back
 before the initial observation within that operation.
+
+AccessTokenIssuer::issue() retains its string return type; issueToken() returns
+an IssuedAccessToken containing the signed bearer and its exact issuance and
+expiration times. Signing must finish before expiration. Token-pair responses
+calculate expires_in from the remaining access-token lifetime when staging the
+JSON body, then check the refresh context and access deadline after preparing
+response headers. A late failure discards the staged response and compensates
+the unpublished refresh family. This is not atomic with network emission.

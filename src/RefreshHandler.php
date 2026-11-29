@@ -128,16 +128,29 @@ final readonly class RefreshHandler implements RequestHandlerInterface
 
             // Sign after rotation and final admission so waiting for storage or
             // a guard cannot consume the access token's advertised lifetime.
-            $accessToken = $this->accessTokens->issue($currentIdentity, $rotated->evidence);
+            $accessToken = $this->accessTokens->issueToken($currentIdentity, $rotated->evidence);
 
             JsonResponseBody::write($response, [
-                'access_token' => $accessToken,
+                'access_token' => $accessToken->token,
                 'refresh_token' => $rotated->id,
                 'token_type' => 'Bearer',
-                'expires_in' => $this->config->accessTtl,
+                'expires_in' => min($this->config->accessTtl, $this->accessTokens->assertCurrent($accessToken)),
             ]);
 
             $response = TokenResponseHeaders::apply($response);
+
+            // The staged response must be discarded on a late failure.
+            // Do not return a denial that might reuse its mutable body stream.
+            $latest = $this->refreshTokens->findActiveContext($rotated->id);
+            if (
+                $latest === null
+                || !$latest->subjectId->equals($rotated->subjectId)
+                || $latest->evidence->methods !== $rotated->evidence->methods
+                || $latest->evidence->capabilities !== $rotated->evidence->capabilities
+            ) {
+                throw new \RuntimeException('Refresh token is no longer current at publication.');
+            }
+            $this->accessTokens->assertCurrent($accessToken);
             $published = true;
 
             return $response;

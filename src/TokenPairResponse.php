@@ -27,18 +27,35 @@ final readonly class TokenPairResponse
         $refresh = $this->refreshTokens->issue($identity->uuid, $evidence);
 
         try {
-            $accessToken = $this->accessTokens->issue($identity, $evidence);
+            $accessToken = $this->accessTokens->issueToken($identity, $evidence);
             JsonResponseBody::write($response, [
-                'access_token' => $accessToken,
+                'access_token' => $accessToken->token,
                 'refresh_token' => $refresh->id,
                 'token_type' => 'Bearer',
-                'expires_in' => $this->config->accessTtl,
+                'expires_in' => min($this->config->accessTtl, $this->accessTokens->assertCurrent($accessToken)),
             ]);
 
-            return TokenResponseHeaders::apply($response);
+            $response = TokenResponseHeaders::apply($response);
+            $this->assertRefreshCurrent($refresh);
+            $this->accessTokens->assertCurrent($accessToken);
+
+            return $response;
         } catch (\Throwable $exception) {
             $this->refreshTokens->revoke($refresh->id);
             throw $exception;
+        }
+    }
+
+    private function assertRefreshCurrent(#[\SensitiveParameter] RefreshToken $refresh): void
+    {
+        $context = $this->refreshTokens->findActiveContext($refresh->id);
+        if (
+            $context === null
+            || !$context->subjectId->equals($refresh->subjectId)
+            || $context->evidence->methods !== $refresh->evidence->methods
+            || $context->evidence->capabilities !== $refresh->evidence->capabilities
+        ) {
+            throw new \RuntimeException('Refresh token is no longer current at publication.');
         }
     }
 }
