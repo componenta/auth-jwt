@@ -87,6 +87,7 @@ final readonly class RefreshTokenManager
                 $result,
                 $successorId,
                 $successorExpiresAt,
+                $now,
             ),
             RefreshTokenRotationStatus::Invalid => new InvalidRefreshToken(),
             RefreshTokenRotationStatus::Expired => new RefreshTokenExpired(),
@@ -112,21 +113,37 @@ final readonly class RefreshTokenManager
         RefreshTokenRotationResult $result,
         string $expectedId,
         int $expectedExpiresAt,
-    ): RefreshToken {
-        $token = $result->token
-            ?? throw new \LogicException(
-                'Rotated refresh result must contain successor.',
-            );
+        int $startedAt,
+    ): RefreshToken|DeniedReasonInterface {
+        try {
+            $token = $result->token
+                ?? throw new \LogicException(
+                    'Rotated refresh result must contain successor.',
+                );
 
-        if (
-            !hash_equals($expectedId, $token->id)
-            || $token->expiresAt > $expectedExpiresAt
-            || $token->expiresAt > $token->familyExpiresAt
-            || $token->revoked
-        ) {
-            throw new \LogicException(
-                'Refresh store returned an invalid successor.',
-            );
+            if (
+                !hash_equals($expectedId, $token->id)
+                || $token->expiresAt > $expectedExpiresAt
+                || $token->expiresAt > $token->familyExpiresAt
+                || $token->revoked
+            ) {
+                throw new \LogicException(
+                    'Refresh store returned an invalid successor.',
+                );
+            }
+
+            $completedAt = max($startedAt, $this->now());
+        } catch (\Throwable $exception) {
+            // The generated identifier is the only successor this operation
+            // owns. A broken store may return an unrelated token identifier.
+            $this->store->revoke($expectedId, $startedAt);
+            throw $exception;
+        }
+
+        if ($token->isExpired($completedAt)) {
+            $this->store->revoke($expectedId, $completedAt);
+
+            return new RefreshTokenExpired();
         }
 
         return $token;

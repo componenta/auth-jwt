@@ -82,3 +82,10 @@ Initial token-pair issuance also checks refresh expiry after storage completes
 and signs the access token only after that check. If the stored refresh grant
 expires or the completion clock fails, it is revoked and the operation throws.
 The response factory is still called before credential persistence.
+
+The refresh manager independently validates the result of a successful store
+rotation before returning its successor. A contract violation or failed
+completion clock revokes the generated successor identifier, not an unrelated
+identifier returned by the store. A successor already expired at manager
+completion is revoked and reported as expired. A storage compensation failure
+propagates; no success is returned.
