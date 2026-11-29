@@ -26,6 +26,7 @@ use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseFactoryInterface;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
 
 final class TokenResponsePublicationTest extends TestCase
@@ -34,7 +35,7 @@ final class TokenResponsePublicationTest extends TestCase
     public static function publications(): iterable
     {
         foreach (['issue', 'refresh'] as $operation) {
-            foreach (['complete', 'partial', 'stalled', 'throwing'] as $stream) {
+            foreach (['complete', 'partial', 'stalled', 'throwing', 'not-writable', 'overreport', 'header-failure'] as $stream) {
                 yield $operation . '-' . $stream => [$operation, $stream];
             }
         }
@@ -62,9 +63,12 @@ final class TokenResponsePublicationTest extends TestCase
         };
         $failure = new \RuntimeException('Synthetic response stream failed.');
         $stream = $this->createStub(StreamInterface::class);
-        $stream->method('isWritable')->willReturn(true);
+        $stream->method('isWritable')->willReturn($mode !== 'not-writable');
         $stream->method('write')->willReturnCallback(
             static function (string $bytes) use ($mode, $sink, $failure): int {
+                if ($mode === 'overreport') {
+                    return strlen($bytes) + 1;
+                }
                 if (++$sink->calls > 1) {
                     if ($mode === 'stalled') {
                         return 0;
@@ -73,7 +77,7 @@ final class TokenResponsePublicationTest extends TestCase
                         throw $failure;
                     }
                 }
-                $written = $mode === 'complete' ? strlen($bytes) : min(7, strlen($bytes));
+                $written = in_array($mode, ['complete', 'header-failure'], true) ? strlen($bytes) : min(7, strlen($bytes));
                 $sink->body .= substr($bytes, 0, $written);
 
                 return $written;
@@ -81,7 +85,21 @@ final class TokenResponsePublicationTest extends TestCase
         );
         $stream->method('__toString')->willReturnCallback(static fn(): string => $sink->body);
         $responses = $this->createStub(ResponseFactoryInterface::class);
-        $responses->method('createResponse')->willReturn(new Response(200, [], $stream));
+        if ($mode === 'header-failure') {
+            $response = $this->createStub(ResponseInterface::class);
+            $response->method('getBody')->willReturn($stream);
+            $response->method('withHeader')->willReturnCallback(
+                static function (string $name, mixed $value) use ($failure, $response): ResponseInterface {
+                    if ($name === 'Content-Type') {
+                        throw $failure;
+                    }
+                    return $response;
+                },
+            );
+            $responses->method('createResponse')->willReturn($response);
+        } else {
+            $responses->method('createResponse')->willReturn(new Response(200, [], $stream));
+        }
 
         if ($operation === 'issue') {
             $publisher = new TokenPairResponse($access, $tokens, $config, $responses);
@@ -106,7 +124,7 @@ final class TokenResponsePublicationTest extends TestCase
             $publish = static fn() => $handler->handle($request);
         }
 
-        if (in_array($mode, ['stalled', 'throwing'], true)) {
+        if (!in_array($mode, ['complete', 'partial'], true)) {
             $failureObserved = null;
             try {
                 $publish();
@@ -115,8 +133,18 @@ final class TokenResponsePublicationTest extends TestCase
             }
             self::assertInstanceOf(\RuntimeException::class, $failureObserved,
                 'A truncated token response must not be published as success.');
-            self::assertSame('Could not write a complete authentication response.', $failureObserved->getMessage());
-            self::assertNull($failureObserved->getPrevious());
+            if ($mode === 'header-failure') {
+                self::assertSame($failure, $failureObserved);
+                $staged = json_decode($sink->body, true, flags: JSON_THROW_ON_ERROR);
+                self::assertIsString($staged['refresh_token']);
+                self::assertNull($tokens->findActiveContext($staged['refresh_token']));
+            } else {
+                self::assertSame('Could not write a complete authentication response.', $failureObserved->getMessage());
+                self::assertNull($failureObserved->getPrevious());
+            }
+            if ($mode === 'not-writable' || $mode === 'overreport') {
+                self::assertSame('', $sink->body);
+            }
             self::assertSame(0, $database->select()->from('auth_refresh_tokens')
                 ->where('revoked_at', null)->where('consumed_at', null)->count());
 
@@ -127,7 +155,11 @@ final class TokenResponsePublicationTest extends TestCase
         self::assertJson((string) $response->getBody());
         $body = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
         self::assertSame(200, $response->getStatusCode());
+        self::assertSame(['access_token', 'refresh_token', 'token_type', 'expires_in'], array_keys($body));
         self::assertSame('Bearer', $body['token_type']);
+        self::assertSame($config->accessTtl, $body['expires_in']);
+        self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
+        self::assertSame('no-cache', $response->getHeaderLine('Pragma'));
         self::assertNotNull($tokens->findActiveContext($body['refresh_token']));
         self::assertSame(1, $database->select()->from('auth_refresh_tokens')
             ->where('revoked_at', null)->where('consumed_at', null)->count());
