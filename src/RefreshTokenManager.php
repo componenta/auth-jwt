@@ -37,6 +37,19 @@ final readonly class RefreshTokenManager
         );
         $this->store->storeInitial($token);
 
+        try {
+            $completedAt = max($now, $this->now());
+        } catch (\Throwable $exception) {
+            $this->store->revoke($token->id, $now);
+            throw $exception;
+        }
+
+        if ($token->isExpired($completedAt)) {
+            $this->store->revoke($token->id, $completedAt);
+
+            throw new \RuntimeException('Refresh token expired before issuance completed.');
+        }
+
         return $token;
     }
 

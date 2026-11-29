@@ -77,3 +77,8 @@ On refresh, access-token signing occurs after rotation and final account
 admission. A long storage wait or guard must not consume the access token's
 advertised lifetime before signing. Signing failures at that stage compensate
 the unpublished refresh successor, just like JSON and header failures.
+
+Initial token-pair issuance also checks refresh expiry after storage completes
+and signs the access token only after that check. If the stored refresh grant
+expires or the completion clock fails, it is revoked and the operation throws.
+The response factory is still called before credential persistence.

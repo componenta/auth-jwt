@@ -23,11 +23,11 @@ final readonly class TokenPairResponse
         IdentityInterface $identity,
         AuthenticationEvidence $evidence,
     ): ResponseInterface {
-        $accessToken = $this->accessTokens->issue($identity, $evidence);
         $response = $this->responses->createResponse(200);
         $refresh = $this->refreshTokens->issue($identity->uuid, $evidence);
 
         try {
+            $accessToken = $this->accessTokens->issue($identity, $evidence);
             JsonResponseBody::write($response, [
                 'access_token' => $accessToken,
                 'refresh_token' => $refresh->id,
