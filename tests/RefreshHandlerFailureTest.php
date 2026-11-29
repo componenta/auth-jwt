@@ -22,6 +22,7 @@ use Componenta\Auth\Jwt\RefreshToken;
 use Componenta\Auth\Jwt\RefreshTokenContext;
 use Componenta\Auth\Jwt\RefreshTokenRotationResult;
 use Componenta\Auth\Jwt\RefreshTokenStoreInterface;
+use Componenta\Auth\Jwt\SignerInterface;
 use Componenta\Auth\Jwt\Tests\Support\SqliteDatabaseFixture;
 use Componenta\Clock\FrozenClock;
 use Componenta\Identity\IdentityInterface;
@@ -76,6 +77,44 @@ final class RefreshHandlerFailureTest extends TestCase
 
         self::assertSame(2, $guard->calls);
         self::assertSame(0, $database->select()->from('auth_refresh_tokens')->where('revoked_at', null)->where('consumed_at', null)->count(), 'No unpublished refresh credential may remain active.');
+    }
+
+    public function testSigningFailureCompensatesTheCommittedRefreshRotation(): void
+    {
+        if (!extension_loaded('pdo_sqlite')) {
+            self::markTestSkipped('pdo_sqlite is required.');
+        }
+        $database = SqliteDatabaseFixture::create();
+        $clock = new FrozenClock(1000, 'UTC');
+        $config = new JwtConfig(issuer: 'https://issuer.example', audience: 'api');
+        $tokens = new RefreshTokenManager(new DatabaseRefreshTokenStore($database), new RefreshTokenGenerator(), $config, $clock);
+        $identity = new readonly class((new UuidFactory())->generate()) implements IdentityInterface {
+            public function __construct(public UuidInterface $uuid) {}
+        };
+        $initial = $tokens->issue($identity->uuid, new AuthenticationEvidence(['password']));
+        $identities = $this->createStub(IdentityProviderInterface::class);
+        $identities->method('findByUuid')->willReturn($identity);
+        $guard = $this->createStub(AuthenticationGuardInterface::class);
+        $guard->method('check')->willReturn(null);
+        $failure = new \RuntimeException('Synthetic signing failure.');
+        $signer = $this->createMock(SignerInterface::class);
+        $signer->expects(self::once())->method('sign')->willThrowException($failure);
+        $handler = new RefreshHandler(
+            $tokens, $identities, new AccessTokenIssuer($signer, $config, $clock),
+            $config, $this->createStub(DeniedResponseFactoryInterface::class), new Psr17Factory(), $guard,
+        );
+
+        try {
+            $handler->handle((new ServerRequest('POST', 'https://issuer.example/refresh'))
+                ->withParsedBody(['refresh_token' => $initial->id]));
+            self::fail('Signing failure must propagate.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame($failure, $exception);
+        }
+
+        self::assertNull($tokens->findActiveContext($initial->id));
+        self::assertSame(0, $database->select()->from('auth_refresh_tokens')
+            ->where('revoked_at', null)->where('consumed_at', null)->count());
     }
 
     /** @return iterable<string, array{int, bool}> */

@@ -12,6 +12,7 @@ use Componenta\Auth\Jwt\JwtConfig;
 use Componenta\Auth\Jwt\RefreshTokenGenerator;
 use Componenta\Auth\Jwt\RefreshTokenManager;
 use Componenta\Auth\Jwt\TokenPairResponse;
+use Componenta\Auth\Jwt\SignerInterface;
 use Componenta\Auth\Jwt\Tests\Support\SqliteDatabaseFixture;
 use Componenta\Clock\FrozenClock;
 use Componenta\Identity\IdentityInterface;
@@ -26,6 +27,35 @@ use Psr\Log\LoggerAwareInterface;
 
 final class RefreshIssuanceExpiryTest extends TestCase
 {
+    public function testSigningFailureDoesNotLeaveAnActiveInitialGrant(): void
+    {
+        if (!extension_loaded('pdo_sqlite')) {
+            self::markTestSkipped('pdo_sqlite is required.');
+        }
+
+        $database = SqliteDatabaseFixture::create();
+        $clock = new FrozenClock(1000, 'UTC');
+        $config = new JwtConfig(issuer: 'https://issuer.example', audience: 'api');
+        $tokens = new RefreshTokenManager(new DatabaseRefreshTokenStore($database), new RefreshTokenGenerator(), $config, $clock);
+        $identity = new readonly class((new UuidFactory())->generate()) implements IdentityInterface {
+            public function __construct(public UuidInterface $uuid) {}
+        };
+        $failure = new \RuntimeException('Synthetic signing failure.');
+        $signer = $this->createMock(SignerInterface::class);
+        $signer->expects(self::once())->method('sign')->willThrowException($failure);
+        $issuer = new TokenPairResponse(new AccessTokenIssuer($signer, $config, $clock), $tokens, $config, new Psr17Factory());
+
+        try {
+            $issuer->create($identity, new AuthenticationEvidence(['password']));
+            self::fail('Signing failure must propagate.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame($failure, $exception);
+        }
+
+        self::assertSame(0, $database->select()->from('auth_refresh_tokens')
+            ->where('revoked_at', null)->where('consumed_at', null)->count());
+    }
+
     /** @return iterable<string, array{int, bool}> */
     public static function issuanceDelays(): iterable
     {
