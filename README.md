@@ -89,3 +89,7 @@ completion clock revokes the generated successor identifier, not an unrelated
 identifier returned by the store. A successor already expired at manager
 completion is revoked and reported as expired. A storage compensation failure
 propagates; no success is returned.
+
+Access-token authentication rechecks expiration after resolving the identity,
+using the same configured clock skew and never moving the expiry check back
+before the initial observation within that operation.

@@ -87,6 +87,14 @@ final readonly class JwtStrategy implements AuthenticationStrategyInterface
             return new AuthenticationResult(new InvalidAccessToken());
         }
 
+        // The identity provider may wait on storage or a remote service.
+        // An expired access token must not authenticate merely because it
+        // was live when that lookup began.
+        $completedAt = $this->clock->now()->getTimestamp();
+        if ($claims->expiresAt <= max($now, $completedAt) - $skew) {
+            return new AuthenticationResult(new AccessTokenExpired());
+        }
+
         return new AuthenticationResult(
             subject: $identity,
             evidence: $evidence,

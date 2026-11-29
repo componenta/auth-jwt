@@ -10,6 +10,7 @@ use Componenta\Auth\Http\Extractor\BearerPayload;
 use Componenta\Auth\IdentityProviderInterface;
 use Componenta\Auth\Jwt\Claims;
 use Componenta\Auth\Jwt\Denied\InvalidAccessToken;
+use Componenta\Auth\Jwt\Denied\AccessTokenExpired;
 use Componenta\Auth\Jwt\HmacSigner;
 use Componenta\Auth\Jwt\JwtConfig;
 use Componenta\Auth\Jwt\JwtEvidence;
@@ -123,6 +124,47 @@ final class JwtStrategyRejectionTest extends TestCase
         ))->attempt(new BearerPayload($token), new Context());
 
         self::assertDenied($result);
+    }
+
+    /** @return iterable<string, array{int, int, bool}> */
+    public static function identityLookupDelays(): iterable
+    {
+        foreach ([0, 30] as $skew) {
+            yield 'before expiry with skew ' . $skew => [$skew, 499 + $skew, true];
+            yield 'at expiry with skew ' . $skew => [$skew, 500 + $skew, false];
+            yield 'after expiry with skew ' . $skew => [$skew, 501 + $skew, false];
+        }
+    }
+
+    #[DataProvider('identityLookupDelays')]
+    public function testIdentityLookupCannotAuthenticateAnAccessTokenExpiredAtCompletion(int $skew, int $delay, bool $accepted): void
+    {
+        $clock = new FrozenClock(1000, 'UTC');
+        $subject = Uuid::fromString(self::SUBJECT);
+        $identity = new readonly class($subject) implements IdentityInterface {
+            public function __construct(public UuidInterface $uuid) {}
+        };
+        $signer = new HmacSigner(str_repeat('s', 32));
+        $token = $signer->sign(self::claims());
+        $provider = $this->createMock(IdentityProviderInterface::class);
+        $provider->expects(self::once())->method('findByUuid')->with(
+            self::callback(static fn(UuidInterface $id): bool => $id->equals($subject)),
+        )->willReturnCallback(static function () use ($clock, $delay, $identity): IdentityInterface {
+            $clock->advance(sprintf('+%d seconds', $delay));
+            return $identity;
+        });
+
+        $result = (new JwtStrategy(
+            $signer, $provider, new JwtConfig('https://issuer.example', 'api', clockSkew: $skew), $clock,
+        ))->attempt(new BearerPayload($token), new Context());
+
+        if ($accepted) {
+            self::assertSame($identity, $result->subject);
+            self::assertSame(['password'], $result->evidence?->methods);
+        } else {
+            self::assertInstanceOf(AccessTokenExpired::class, $result->subject);
+            self::assertNull($result->evidence);
+        }
     }
 
     private function assertRejectedBeforeIdentityLookup(string $token, HmacSigner $signer): void
