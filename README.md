@@ -46,3 +46,7 @@ the lifetime/revocation semantics of already issued stateless access tokens.
 
 HMAC and RSA signer debug output includes the algorithm and a redaction marker;
 it does not traverse the internal signing configuration or expose key material.
+
+JSON response bodies use the shared `Componenta\Auth\Http\JsonResponseBody`.
+Encoding and stream failures abort publication with sanitized exceptions;
+credential lifecycle and compensation remain owned by the mechanism.

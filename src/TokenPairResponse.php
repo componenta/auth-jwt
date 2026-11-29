@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\Jwt;
 
+use Componenta\Auth\Http\JsonResponseBody;
 use Componenta\Auth\AuthenticationEvidence;
 use Componenta\Identity\IdentityInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -27,7 +28,7 @@ final readonly class TokenPairResponse
         $refresh = $this->refreshTokens->issue($identity->uuid, $evidence);
 
         try {
-            TokenResponseBody::write($response, [
+            JsonResponseBody::write($response, [
                 'access_token' => $accessToken,
                 'refresh_token' => $refresh->id,
                 'token_type' => 'Bearer',

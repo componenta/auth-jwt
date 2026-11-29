@@ -62,6 +62,7 @@ final class TokenResponsePublicationTest extends TestCase
         };
         $failure = new \RuntimeException('Synthetic response stream failed.');
         $stream = $this->createStub(StreamInterface::class);
+        $stream->method('isWritable')->willReturn(true);
         $stream->method('write')->willReturnCallback(
             static function (string $bytes) use ($mode, $sink, $failure): int {
                 if (++$sink->calls > 1) {
@@ -114,11 +115,8 @@ final class TokenResponsePublicationTest extends TestCase
             }
             self::assertInstanceOf(\RuntimeException::class, $failureObserved,
                 'A truncated token response must not be published as success.');
-            if ($mode === 'throwing') {
-                self::assertSame($failure, $failureObserved);
-            } else {
-                self::assertStringContainsString('token response', $failureObserved->getMessage());
-            }
+            self::assertSame('Could not write a complete authentication response.', $failureObserved->getMessage());
+            self::assertNull($failureObserved->getPrevious());
             self::assertSame(0, $database->select()->from('auth_refresh_tokens')
                 ->where('revoked_at', null)->where('consumed_at', null)->count());
 

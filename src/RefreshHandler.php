@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\Jwt;
 
+use Componenta\Auth\Http\JsonResponseBody;
 use Componenta\Auth\AuthenticationGuardInterface;
 use Componenta\Auth\DeniedReasonInterface;
 use Componenta\Auth\Http\DeniedResponseFactoryInterface;
@@ -128,7 +129,7 @@ final readonly class RefreshHandler implements RequestHandlerInterface
                 );
             }
 
-            TokenResponseBody::write($response, [
+            JsonResponseBody::write($response, [
                 'access_token' => $accessToken,
                 'refresh_token' => $rotated->id,
                 'token_type' => 'Bearer',
