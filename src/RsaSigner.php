@@ -10,8 +10,6 @@ use Lcobucci\JWT\Configuration;
 use Lcobucci\JWT\Signer\Key\InMemory;
 use Lcobucci\JWT\Signer\Rsa;
 use Lcobucci\JWT\Token\RegisteredClaims;
-use Lcobucci\JWT\UnencryptedToken;
-use Lcobucci\JWT\Validation\Constraint\SignedWith;
 
 final readonly class RsaSigner implements SignerInterface
 {
@@ -119,79 +117,7 @@ final readonly class RsaSigner implements SignerInterface
         #[\SensitiveParameter]
         string $token,
     ): ?Claims {
-        if (!BearerCredential::isValid($token)) {
-            return null;
-        }
-
-        /** @var non-empty-string $token */
-        try {
-            $parsed = $this->configuration->parser()->parse($token);
-
-            if (!$parsed instanceof UnencryptedToken) {
-                return null;
-            }
-
-            // No critical JOSE extensions are supported by this profile.
-            if ($parsed->headers()->has('crit')) {
-                return null;
-            }
-
-            (new SignedWith(
-                $this->configuration->signer(),
-                $this->configuration->verificationKey(),
-            ))->assert($parsed);
-
-            return $this->extractClaims($parsed);
-        } catch (\Throwable) {
-            return null;
-        }
-    }
-
-    private function extractClaims(UnencryptedToken $token): ?Claims
-    {
-        $claims = $token->claims();
-        $subject = $claims->get(RegisteredClaims::SUBJECT);
-        $issuedAt = $claims->get(RegisteredClaims::ISSUED_AT);
-        $expiresAt = $claims->get(RegisteredClaims::EXPIRATION_TIME);
-        $issuer = $claims->get(RegisteredClaims::ISSUER);
-        $audience = $claims->get(RegisteredClaims::AUDIENCE);
-        $notBefore = $claims->get(RegisteredClaims::NOT_BEFORE);
-        $type = $token->headers()->get('typ');
-
-        if (
-            !is_string($subject) || $subject === ''
-            || !$issuedAt instanceof DateTimeImmutable
-            || !$expiresAt instanceof DateTimeImmutable
-            || !is_string($issuer) || $issuer === ''
-            || !is_array($audience) || count($audience) !== 1
-            || !is_string($audience[0] ?? null) || $audience[0] === ''
-            || ($notBefore !== null && !$notBefore instanceof DateTimeImmutable)
-            || !is_string($type) || $type === ''
-        ) {
-            return null;
-        }
-
-        $custom = [];
-        foreach ($claims->all() as $name => $value) {
-            if (!in_array($name, RegisteredClaims::ALL, true)) {
-                $custom[$name] = $value;
-            }
-        }
-
-        try {
-            return new Claims(
-                subject: $subject,
-                issuedAt: $issuedAt->getTimestamp(),
-                expiresAt: $expiresAt->getTimestamp(),
-                issuer: $issuer,
-                audience: $audience[0],
-                type: $type,
-                notBefore: $notBefore?->getTimestamp(),
-                custom: $custom,
-            );
-        } catch (\InvalidArgumentException) {
-            return null;
-        }
+        return VerifiedClaimsParser::parse($this->configuration, $token);
     }
 
     /**

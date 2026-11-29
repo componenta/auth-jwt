@@ -21,7 +21,10 @@ interface SignerInterface
      * Parses and verifies a JWT string.
      *
      * Returns null if the token is malformed or
-     * the signature is invalid.
+     * the signature is invalid. Infrastructure or verification-key failures
+     * must propagate as errors, not be reported as invalid client credentials.
+     *
+     * @throws \RuntimeException On a verification infrastructure failure.
      *
      * Does NOT check expiry - caller is responsible
      * for comparing Claims::$expiresAt with current time.

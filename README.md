@@ -112,3 +112,13 @@ uses revokeUnpublished(): normal revocation uses the current injected clock;
 if the clock fails, the known issuance time is a conservative fallback marker,
 not a precise failure timestamp. Storage errors still propagate. The explicit
 logout/revoke operation retains its existing clock dependency.
+
+### JWT verification failures
+
+HMAC and RSA use the same verification boundary. Invalid encoding, unsupported
+headers, malformed NumericDate types, invalid signature, and invalid claims
+return null. Expected parser TypeError is handled only during token decoding,
+for compatibility with Lcobucci JWT 5.x. Unexpected parsing or cryptographic
+infrastructure failures propagate as a sanitized RuntimeException without a
+chained exception containing secret-bearing diagnostic details. The JWT
+strategy must not convert that error to an ordinary authentication denial.
