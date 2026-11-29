@@ -120,6 +120,12 @@ final readonly class RefreshHandler implements RequestHandlerInterface
                 );
             }
 
+            // Admission itself may have waited past the successor's deadline,
+            // or another request may have revoked the family in the meantime.
+            if ($this->refreshTokens->findActiveContext($rotated->id) === null) {
+                return $this->invalid();
+            }
+
             // Sign after rotation and final admission so waiting for storage or
             // a guard cannot consume the access token's advertised lifetime.
             $accessToken = $this->accessTokens->issue($currentIdentity, $rotated->evidence);
