@@ -65,7 +65,11 @@ final readonly class RefreshTokenManager
         return $this->store->findActiveContext($tokenId, $this->clock);
     }
 
-    /** Checks the active bearer and its authoritative subject and evidence. */
+    /**
+     * Checks the active bearer against the clock and current stored grant.
+     *
+     * @phpstan-impure
+     */
     public function isGrantCurrent(#[\SensitiveParameter] RefreshToken $token): bool
     {
         if ($token->revoked || $token->isExpired($this->now())) {
@@ -74,11 +78,18 @@ final readonly class RefreshTokenManager
 
         $context = $this->findActiveContext($token->id);
 
-        return $context !== null
-            && $context->subjectId->equals($token->subjectId)
-            && $context->evidence->methods === $token->evidence->methods
-            && $context->evidence->capabilities === $token->evidence->capabilities
-            && !$token->isExpired($this->now());
+        if (
+            $context === null
+            || !$context->subjectId->equals($token->subjectId)
+            || $context->evidence->methods !== $token->evidence->methods
+            || $context->evidence->capabilities !== $token->evidence->capabilities
+        ) {
+            return false;
+        }
+
+        $checkedAt = $this->now();
+
+        return !$token->isExpired($checkedAt);
     }
 
     public function rotate(
@@ -188,6 +199,7 @@ final readonly class RefreshTokenManager
         );
     }
 
+    /** @phpstan-impure */
     private function now(): int
     {
         $now = $this->clock->now()->getTimestamp();
