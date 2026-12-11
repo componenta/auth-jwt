@@ -8,10 +8,10 @@ use Componenta\Auth\AuthenticationResult;
 use Componenta\Auth\AuthenticationStrategyInterface;
 use Componenta\Auth\ContextInterface;
 use Componenta\Auth\Http\Extractor\BearerPayload;
-use Componenta\Auth\IdentityProviderInterface;
 use Componenta\Auth\Jwt\Denied\AccessTokenExpired;
 use Componenta\Auth\Jwt\Denied\InvalidAccessToken;
 use Componenta\Clock\Clock;
+use Componenta\Identity\IdentityProviderInterface;
 use Componenta\Identity\Uuid;
 use Psr\Clock\ClockInterface;
 

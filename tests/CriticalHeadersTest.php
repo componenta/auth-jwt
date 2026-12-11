@@ -6,7 +6,6 @@ namespace Componenta\Auth\Jwt\Tests;
 
 use Componenta\Auth\Context;
 use Componenta\Auth\Http\Extractor\BearerPayload;
-use Componenta\Auth\IdentityProviderInterface;
 use Componenta\Auth\Jwt\Denied\InvalidAccessToken;
 use Componenta\Auth\Jwt\HmacSigner;
 use Componenta\Auth\Jwt\JwtConfig;
@@ -14,6 +13,7 @@ use Componenta\Auth\Jwt\JwtStrategy;
 use Componenta\Auth\Jwt\RsaSigner;
 use Componenta\Auth\Jwt\SignerInterface;
 use Componenta\Clock\FrozenClock;
+use Componenta\Identity\IdentityProviderInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
