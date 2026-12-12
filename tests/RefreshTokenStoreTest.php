@@ -7,6 +7,7 @@ namespace Componenta\Auth\Jwt\Tests;
 use Componenta\Auth\AuthenticationEvidence;
 use Componenta\Auth\Jwt\DatabaseRefreshTokenHousekeeper;
 use Componenta\Auth\Jwt\DatabaseRefreshTokenStore;
+use Componenta\Auth\Jwt\DatabaseRefreshTokenStoreConfig;
 use Componenta\Auth\Jwt\RefreshToken;
 use Componenta\Auth\Jwt\RefreshTokenRotationStatus;
 use Componenta\Auth\Jwt\Tests\Support\SqliteDatabaseFixture;
@@ -16,6 +17,14 @@ use PHPUnit\Framework\TestCase;
 
 final class RefreshTokenStoreTest extends TestCase
 {
+    public function testStoreConfigurationAcceptsQualifiedTableNames(): void
+    {
+        $config = new DatabaseRefreshTokenStoreConfig(tokenTable: 'tenant.tokens', familyTable: 'tenant.families');
+
+        self::assertSame('tenant.tokens', $config->tokenTable);
+        self::assertSame('tenant.families', $config->familyTable);
+    }
+
     public function testReadsLegacyFamilyEvidenceAndRejectsMixedValues(): void
     {
         self::requireSqlite();

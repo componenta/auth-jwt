@@ -6,6 +6,7 @@ namespace Componenta\Auth\Jwt;
 
 use Componenta\Auth\AuthenticationEvidence;
 use Componenta\Database\Row;
+use Componenta\Database\WriterSelect;
 use Componenta\Identity\Uuid;
 use Componenta\Identity\UuidInterface;
 use Componenta\Stdlib\RandomToken;
@@ -565,10 +566,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
         #[\SensitiveParameter]
         string $tokenHash,
     ): ?array {
-        $query = $database->select()->withDriver(
-            $database->getDriver(DatabaseInterface::WRITE),
-            $database->getPrefix(),
-        );
+        $query = WriterSelect::create($database);
 
         $row = $query
             ->from($this->config->tokenTable)
@@ -586,10 +584,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
         #[\SensitiveParameter]
         string $familyId,
     ): ?array {
-        $query = $database->select()->withDriver(
-            $database->getDriver(DatabaseInterface::WRITE),
-            $database->getPrefix(),
-        );
+        $query = WriterSelect::create($database);
 
         $row = $query
             ->from($this->config->familyTable)

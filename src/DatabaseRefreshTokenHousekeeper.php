@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Auth\Jwt;
 
 use Componenta\Database\Row;
+use Componenta\Database\WriterSelect;
 use Componenta\Stdlib\RandomToken;
 use Cycle\Database\DatabaseInterface;
 
@@ -38,12 +39,7 @@ final readonly class DatabaseRefreshTokenHousekeeper
 
         $this->pruneExpiredHistory($now, $limit);
 
-        $query = $this->database
-            ->select($this->config->familyIdColumn)
-            ->withDriver(
-                $this->database->getDriver(DatabaseInterface::WRITE),
-                $this->database->getPrefix(),
-            );
+        $query = WriterSelect::create($this->database, $this->config->familyIdColumn);
 
         $rows = $query
             ->from($this->config->familyTable)
@@ -91,10 +87,7 @@ final readonly class DatabaseRefreshTokenHousekeeper
                         continue;
                     }
 
-                    $query = $database->select($this->config->familyIdColumn)->withDriver(
-                        $database->getDriver(DatabaseInterface::WRITE),
-                        $database->getPrefix(),
-                    );
+                    $query = WriterSelect::create($database, $this->config->familyIdColumn);
 
                     $active = $query
                         ->from($this->config->tokenTable)
@@ -128,15 +121,10 @@ final readonly class DatabaseRefreshTokenHousekeeper
 
     private function pruneExpiredHistory(int $now, int $limit): void
     {
-        $query = $this->database
-            ->select([
-                $this->config->tokenHashColumn,
-                $this->config->familyIdColumn,
-            ])
-            ->withDriver(
-                $this->database->getDriver(DatabaseInterface::WRITE),
-                $this->database->getPrefix(),
-            );
+        $query = WriterSelect::create($this->database, [
+            $this->config->tokenHashColumn,
+            $this->config->familyIdColumn,
+        ]);
 
         $rows = $query
             ->from($this->config->tokenTable)
@@ -190,10 +178,7 @@ final readonly class DatabaseRefreshTokenHousekeeper
         #[\SensitiveParameter]
         string $familyId,
     ): bool {
-        $query = $database->select($this->config->tokenHashColumn)->withDriver(
-            $database->getDriver(DatabaseInterface::WRITE),
-            $database->getPrefix(),
-        );
+        $query = WriterSelect::create($database, $this->config->tokenHashColumn);
 
         return is_array(
             $query
