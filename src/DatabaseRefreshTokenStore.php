@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Auth\Jwt;
 
 use Componenta\Auth\AuthenticationEvidence;
+use Componenta\Database\Row;
 use Componenta\Identity\Uuid;
 use Componenta\Identity\UuidInterface;
 use Componenta\Stdlib\RandomToken;
@@ -95,12 +96,12 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
         if (
             self::nullableIntValue($token, $this->config->consumedAtColumn) !== null
             || self::nullableIntValue($token, $this->config->revokedAtColumn) !== null
-            || self::intValue($token, $this->config->expiresAtColumn) <= $now
+            || Row::intValue($token, $this->config->expiresAtColumn) <= $now
         ) {
             return null;
         }
 
-        $familyId = self::stringValue(
+        $familyId = Row::stringValue(
             $token,
             $this->config->familyIdColumn,
         );
@@ -114,10 +115,10 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
         $now = self::observeTime($clock, $now);
 
         if (
-            self::intValue($token, $this->config->expiresAtColumn) <= $now
+            Row::intValue($token, $this->config->expiresAtColumn) <= $now
             || self::nullableIntValue($family, $this->config->familyRevokedAtColumn) !== null
             || self::nullableIntValue($family, $this->config->compromisedAtColumn) !== null
-            || self::intValue(
+            || Row::intValue(
                 $family,
                 $this->config->familyExpiresAtColumn,
             ) <= $now
@@ -143,7 +144,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
         return new RefreshTokenContext(
             $subjectId,
             self::decodeEvidence(
-                self::stringValue($family, $this->config->evidenceColumn),
+                Row::stringValue($family, $this->config->evidenceColumn),
             ),
         );
     }
@@ -184,7 +185,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
             return RefreshTokenRotationResult::invalid();
         }
 
-        $familyId = self::stringValue(
+        $familyId = Row::stringValue(
             $candidate,
             $this->config->familyIdColumn,
         );
@@ -232,7 +233,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                 }
 
                 if (
-                    self::stringValue($token, $this->config->familyIdColumn)
+                    Row::stringValue($token, $this->config->familyIdColumn)
                     !== $familyId
                 ) {
                     throw new \UnexpectedValueException(
@@ -243,7 +244,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                 // Check the real time after acquiring the family lock and
                 // reading the authoritative token and family.
                 $now = self::observeTime($clock, $now);
-                $presentedExpiresAt = self::intValue($token, $this->config->expiresAtColumn);
+                $presentedExpiresAt = Row::intValue($token, $this->config->expiresAtColumn);
                 if ($presentedExpiresAt <= $now || $successorExpiresAt <= $now) {
                     return [RefreshTokenRotationResult::expired(), null, $now];
                 }
@@ -297,7 +298,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                     );
                 }
 
-                $familyExpiresAt = self::intValue(
+                $familyExpiresAt = Row::intValue(
                     $family,
                     $this->config->familyExpiresAtColumn,
                 );
@@ -331,7 +332,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                     subjectId: $subjectId,
                     familyId: $familyId,
                     evidence: self::decodeEvidence(
-                        self::stringValue(
+                        Row::stringValue(
                             $family,
                             $this->config->evidenceColumn,
                         ),
@@ -388,7 +389,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
             return;
         }
 
-        $familyId = self::stringValue(
+        $familyId = Row::stringValue(
             $candidate,
             $this->config->familyIdColumn,
         );
@@ -637,42 +638,6 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
     }
 
     /** @param array<array-key, mixed> $row */
-    private static function stringValue(
-        #[\SensitiveParameter]
-        array $row,
-        string $key,
-    ): string {
-        $value = $row[$key] ?? null;
-
-        if (!is_string($value) && !is_int($value)) {
-            throw new \UnexpectedValueException(sprintf(
-                'Database column "%s" must contain a string-compatible value.',
-                $key,
-            ));
-        }
-
-        return (string) $value;
-    }
-
-    /** @param array<array-key, mixed> $row */
-    private static function intValue(
-        #[\SensitiveParameter]
-        array $row,
-        string $key,
-    ): int {
-        $value = $row[$key] ?? null;
-
-        if (!is_int($value) && !(is_string($value) && ctype_digit($value))) {
-            throw new \UnexpectedValueException(sprintf(
-                'Database column "%s" must contain an integer.',
-                $key,
-            ));
-        }
-
-        return (int) $value;
-    }
-
-    /** @param array<array-key, mixed> $row */
     private static function nullableIntValue(
         #[\SensitiveParameter]
         array $row,
@@ -682,7 +647,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
             return null;
         }
 
-        return self::intValue($row, $key);
+        return Row::intValue($row, $key);
     }
 
     /** @param array<array-key, mixed> $row */
@@ -692,7 +657,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
         string $key,
     ): UuidInterface {
         try {
-            return Uuid::fromString(self::stringValue($row, $key));
+            return Uuid::fromString(Row::stringValue($row, $key));
         } catch (\InvalidArgumentException $exception) {
             throw new \UnexpectedValueException(
                 sprintf('Database column "%s" must contain a valid UUID.', $key),

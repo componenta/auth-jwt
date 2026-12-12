@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\Jwt;
 
+use Componenta\Database\Row;
 use Componenta\Stdlib\RandomToken;
 use Cycle\Database\DatabaseInterface;
 
@@ -152,8 +153,8 @@ final readonly class DatabaseRefreshTokenHousekeeper
                 continue;
             }
 
-            $tokenHash = self::stringValue($row, $this->config->tokenHashColumn);
-            $familyId = self::stringValue($row, $this->config->familyIdColumn);
+            $tokenHash = Row::stringValue($row, $this->config->tokenHashColumn);
+            $familyId = Row::stringValue($row, $this->config->familyIdColumn);
 
             $this->database->transaction(
                 function (
@@ -202,24 +203,6 @@ final readonly class DatabaseRefreshTokenHousekeeper
                 ->run()
                 ->fetch(),
         );
-    }
-
-    /** @param array<array-key, mixed> $row */
-    private static function stringValue(
-        #[\SensitiveParameter]
-        array $row,
-        string $key,
-    ): string {
-        $value = $row[$key] ?? null;
-
-        if (!is_string($value) && !is_int($value)) {
-            throw new \UnexpectedValueException(sprintf(
-                'Database column "%s" must contain a string-compatible value.',
-                $key,
-            ));
-        }
-
-        return (string) $value;
     }
 
     private static function lockNonce(): string
