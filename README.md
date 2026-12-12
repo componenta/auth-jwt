@@ -1,10 +1,10 @@
 # Componenta Auth JWT
 
 JWT access tokens with rotating opaque refresh-token families for Componenta
-Auth 4.
+Auth 5.
 
-Version 2 requires `componenta/auth ^4.0.0`, `componenta/auth-http ^2.0.0`,
-`componenta/identity ^1.1.1` and `componenta/clock ^1.2.0`.
+Version 3 requires `componenta/auth ^5.0`, `componenta/auth-http ^2.0.0`,
+`componenta/identity ^1.3` and `componenta/clock ^1.2.0 || ^2.0`.
 
 JWTs preserve the AuthenticationEvidence that established the token.
 Refresh families persist the same bounded evidence snapshot, so refresh cannot

@@ -50,9 +50,7 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
                     $this->config->familyIdColumn => $token->familyId,
                     $this->config->subjectIdColumn => $token->subjectId->toString(),
                     $this->config->familyExpiresAtColumn => $token->familyExpiresAt,
-                    $this->config->evidenceColumn => self::encodeEvidence(
-                        $token->evidence,
-                    ),
+                    $this->config->evidenceColumn => json_encode($token->evidence, JSON_THROW_ON_ERROR),
                     $this->config->familyRevokedAtColumn => null,
                     $this->config->compromisedAtColumn => null,
                     $this->config->lockNonceColumn => self::lockNonce(),
@@ -601,55 +599,18 @@ final readonly class DatabaseRefreshTokenStore implements RefreshTokenStoreInter
         return is_array($row) ? $row : null;
     }
 
-    private static function encodeEvidence(
-        AuthenticationEvidence $evidence,
-    ): string {
-        return json_encode(
-            [
-                'methods' => $evidence->methods,
-                'capabilities' => $evidence->capabilities,
-            ],
-            JSON_THROW_ON_ERROR,
-        );
-    }
-
     private static function decodeEvidence(
         #[\SensitiveParameter]
         string $json,
     ): AuthenticationEvidence {
-        $data = json_decode($json, true, 32, JSON_THROW_ON_ERROR);
-
-        if (
-            !is_array($data)
-            || !isset($data['methods'])
-            || !is_array($data['methods'])
-            || !isset($data['capabilities'])
-            || !is_array($data['capabilities'])
-        ) {
+        try {
+            return AuthenticationEvidence::fromJson($json);
+        } catch (\UnexpectedValueException $error) {
             throw new \UnexpectedValueException(
                 'Persisted refresh authentication evidence is invalid.',
+                previous: $error,
             );
         }
-
-        $methods = array_values(array_filter($data['methods'], 'is_string'));
-        $capabilities = array_values(array_filter(
-            $data['capabilities'],
-            'is_string',
-        ));
-
-        if (
-            $methods === []
-            || count($methods) !== count($data['methods'])
-            || count($capabilities) !== count($data['capabilities'])
-        ) {
-            throw new \UnexpectedValueException(
-                'Persisted refresh authentication evidence is invalid.',
-            );
-        }
-
-        /** @var non-empty-list<string> $methods */
-        /** @var list<string> $capabilities */
-        return new AuthenticationEvidence($methods, $capabilities);
     }
 
     /** @phpstan-impure */

@@ -16,6 +16,41 @@ use PHPUnit\Framework\TestCase;
 
 final class RefreshTokenStoreTest extends TestCase
 {
+    public function testReadsLegacyFamilyEvidenceAndRejectsMixedValues(): void
+    {
+        self::requireSqlite();
+        $database = SqliteDatabaseFixture::create();
+        $store = new DatabaseRefreshTokenStore($database);
+        $clock = new FrozenClock(1000, 'UTC');
+        $token = new RefreshToken(
+            id: str_repeat('a', 64),
+            subjectId: Uuid::fromString('018f6d5d-3f7a-7a9b-8c2f-123456789abc'),
+            familyId: str_repeat('b', 64),
+            evidence: new AuthenticationEvidence(['password']),
+            expiresAt: 1500,
+            familyExpiresAt: 2000,
+        );
+        $store->storeInitial($token);
+        $database->update('auth_refresh_token_families')
+            ->where('family_id', $token->familyId)
+            ->values(['evidence' => '{"methods":{"2":"otp.email"},"capabilities":[]}'])
+            ->run();
+
+        $context = $store->findActiveContext($token->id, $clock);
+        self::assertNotNull($context);
+        self::assertSame(['otp.email'], $context->evidence->methods);
+        self::assertSame([], $context->evidence->capabilities);
+
+        $database->update('auth_refresh_token_families')
+            ->where('family_id', $token->familyId)
+            ->values(['evidence' => '{"methods":["password"],"capabilities":[null]}'])
+            ->run();
+
+        $this->expectException(\UnexpectedValueException::class);
+        $this->expectExceptionMessage('Persisted refresh authentication evidence is invalid.');
+        $store->findActiveContext($token->id, $clock);
+    }
+
     public function testRotationPreservesEvidenceAndReplayCompromisesFamily(): void
     {
         self::requireSqlite();
