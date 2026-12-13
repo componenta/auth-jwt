@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\Jwt;
 
-use Componenta\Auth\Http\JsonResponseBody;
 use Componenta\Auth\AuthenticationGuardInterface;
 use Componenta\Auth\DeniedReasonInterface;
 use Componenta\Auth\Http\DeniedResponseFactoryInterface;
@@ -17,15 +16,19 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 final readonly class RefreshHandler implements RequestHandlerInterface
 {
+    private TokenPairPublisher $publisher;
+
     public function __construct(
         private RefreshTokenManager $refreshTokens,
         private IdentityProviderInterface $identities,
-        private AccessTokenIssuer $accessTokens,
-        private JwtConfig $config,
+        AccessTokenIssuer $accessTokens,
+        JwtConfig $config,
         private DeniedResponseFactoryInterface $deniedResponses,
         private ResponseFactoryInterface $responses,
         private AuthenticationGuardInterface $guard,
-    ) {}
+    ) {
+        $this->publisher = new TokenPairPublisher($accessTokens, $refreshTokens, $config);
+    }
 
     #[\Override]
     public function handle(
@@ -128,23 +131,7 @@ final readonly class RefreshHandler implements RequestHandlerInterface
 
             // Sign after rotation and final admission so waiting for storage or
             // a guard cannot consume the access token's advertised lifetime.
-            $accessToken = $this->accessTokens->issueToken($currentIdentity, $rotated->evidence);
-
-            JsonResponseBody::write($response, [
-                'access_token' => $accessToken->token,
-                'refresh_token' => $rotated->id,
-                'token_type' => 'Bearer',
-                'expires_in' => min($this->config->accessTtl, $this->accessTokens->assertCurrent($accessToken)),
-            ]);
-
-            $response = TokenResponseHeaders::apply($response);
-
-            // The staged response must be discarded on a late failure.
-            // Do not return a denial that might reuse its mutable body stream.
-            if (!$this->refreshTokens->isGrantCurrent($rotated)) {
-                throw new \RuntimeException('Refresh token is no longer current at publication.');
-            }
-            $this->accessTokens->assertCurrent($accessToken);
+            $response = $this->publisher->publish($response, $currentIdentity, $rotated);
             $published = true;
 
             return $response;

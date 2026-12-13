@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\Jwt;
 
-use Componenta\Auth\Http\JsonResponseBody;
 use Componenta\Auth\AuthenticationEvidence;
 use Componenta\Identity\IdentityInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -12,12 +11,16 @@ use Psr\Http\Message\ResponseInterface;
 
 final readonly class TokenPairResponse
 {
+    private TokenPairPublisher $publisher;
+
     public function __construct(
-        private AccessTokenIssuer $accessTokens,
+        AccessTokenIssuer $accessTokens,
         private RefreshTokenManager $refreshTokens,
-        private JwtConfig $config,
+        JwtConfig $config,
         private ResponseFactoryInterface $responses,
-    ) {}
+    ) {
+        $this->publisher = new TokenPairPublisher($accessTokens, $refreshTokens, $config);
+    }
 
     public function create(
         IdentityInterface $identity,
@@ -27,21 +30,7 @@ final readonly class TokenPairResponse
         $refresh = $this->refreshTokens->issue($identity->uuid, $evidence);
 
         try {
-            $accessToken = $this->accessTokens->issueToken($identity, $evidence);
-            JsonResponseBody::write($response, [
-                'access_token' => $accessToken->token,
-                'refresh_token' => $refresh->id,
-                'token_type' => 'Bearer',
-                'expires_in' => min($this->config->accessTtl, $this->accessTokens->assertCurrent($accessToken)),
-            ]);
-
-            $response = TokenResponseHeaders::apply($response);
-            if (!$this->refreshTokens->isGrantCurrent($refresh)) {
-                throw new \RuntimeException('Refresh token is no longer current at publication.');
-            }
-            $this->accessTokens->assertCurrent($accessToken);
-
-            return $response;
+            return $this->publisher->publish($response, $identity, $refresh);
         } catch (\Throwable $exception) {
             $this->refreshTokens->revokeUnpublished($refresh);
             throw $exception;

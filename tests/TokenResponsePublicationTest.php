@@ -13,6 +13,7 @@ use Componenta\Auth\Jwt\SignerInterface;
 use Componenta\Auth\Jwt\DatabaseRefreshTokenStore;
 use Componenta\Auth\Jwt\HmacSigner;
 use Componenta\Auth\Jwt\JwtConfig;
+use Componenta\Auth\Jwt\JwtEvidence;
 use Componenta\Auth\Jwt\RefreshHandler;
 use Componenta\Auth\Jwt\RefreshTokenGenerator;
 use Componenta\Auth\Jwt\RefreshTokenManager;
@@ -70,7 +71,7 @@ final class TokenResponsePublicationTest extends TestCase
         $identity = new readonly class((new UuidFactory())->generate()) implements IdentityInterface {
             public function __construct(public UuidInterface $uuid) {}
         };
-        $proof = new AuthenticationEvidence(['password']);
+        $proof = new AuthenticationEvidence(['password', 'otp'], ['confirmed']);
         $real = new HmacSigner(str_repeat('s', 32));
         $signer = $this->createMock(SignerInterface::class);
         $signer->expects(self::once())->method('sign')->willReturnCallback(
@@ -152,7 +153,13 @@ final class TokenResponsePublicationTest extends TestCase
         $claims = $real->parse($body['access_token']);
         self::assertNotNull($claims);
         self::assertSame(1060, $claims->expiresAt);
-        self::assertNotNull($tokens->findActiveContext($body['refresh_token']));
+        self::assertSame($identity->uuid->toString(), $claims->subject);
+        self::assertEquals($proof, JwtEvidence::extract($claims));
+
+        $grant = $tokens->findActiveContext($body['refresh_token']);
+        self::assertNotNull($grant);
+        self::assertTrue($identity->uuid->equals($grant->subjectId));
+        self::assertEquals($proof, $grant->evidence);
     }
 
     /** @return iterable<string, array{string, string}> */
