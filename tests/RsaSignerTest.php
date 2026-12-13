@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Auth\Jwt\Tests;
 
 use Componenta\Auth\Jwt\Claims;
+use Componenta\Auth\Jwt\HmacSigner;
 use Componenta\Auth\Jwt\RsaSigner;
 use PHPUnit\Framework\TestCase;
 
@@ -49,6 +50,36 @@ final class RsaSignerTest extends TestCase
 
         self::assertNotNull($parsed);
         self::assertSame('value', $parsed->custom['42']);
+    }
+
+    public function testBothSignersPreserveTheCompleteClaimsIncludingNotBefore(): void
+    {
+        [$public, $private] = self::keyPair(2048);
+        $claims = new Claims(
+            subject: 'subject',
+            issuedAt: 1000,
+            expiresAt: 1100,
+            issuer: 'issuer',
+            audience: 'audience',
+            type: 'custom+jwt',
+            notBefore: 1020,
+            custom: ['scope' => ['read', 'write'], '42' => 'value'],
+        );
+
+        foreach ([new HmacSigner(str_repeat('test', 8)), new RsaSigner($public, $private)] as $signer) {
+            self::assertEquals($claims, $signer->parse($signer->sign($claims)));
+        }
+    }
+
+    public function testVerificationOnlySignerRefusesToSign(): void
+    {
+        [$public] = self::keyPair(2048);
+        $signer = new RsaSigner($public);
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('Cannot sign without a private key.');
+
+        $signer->sign(new Claims('subject', 1000, 1100, 'issuer', 'audience'));
     }
 
     public function testRsaDebugOutputDoesNotExposePrivateKey(): void
