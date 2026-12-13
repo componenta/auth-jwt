@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Componenta\Auth\Jwt;
 
 use Componenta\Auth\AuthenticationEvidence;
-use Componenta\Database\Row;
-use Componenta\Database\WriterSelect;
+use Componenta\Cycle\Database\Row;
+use Componenta\Cycle\Database\WriterSelect;
 use Componenta\Identity\Uuid;
 use Componenta\Identity\UuidInterface;
 use Componenta\Stdlib\RandomToken;
