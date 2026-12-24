@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Componenta\Auth\Jwt;
 
 use Componenta\Auth\Http\BearerCredential;
-use DateTimeImmutable;
 use Lcobucci\JWT\Configuration;
 use Lcobucci\JWT\Encoding\CannotDecodeContent;
 use Lcobucci\JWT\Token\InvalidTokenStructure;
@@ -62,22 +61,35 @@ final class VerifiedClaimsParser
     private static function extractClaims(#[\SensitiveParameter] UnencryptedToken $token): ?Claims
     {
         $claims = $token->claims();
+        // Lcobucci has already validated the encoding and signature. Read the
+        // original JSON types so its date conversion cannot round down nbf.
+        $json = base64_decode(strtr($claims->toString(), '-_', '+/'), true);
+        $raw = $json === false ? null : json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        if (!is_array($raw)) {
+            return null;
+        }
+
         $subject = $claims->get(RegisteredClaims::SUBJECT);
-        $issuedAt = $claims->get(RegisteredClaims::ISSUED_AT);
-        $expiresAt = $claims->get(RegisteredClaims::EXPIRATION_TIME);
+        $issuedAt = $raw[RegisteredClaims::ISSUED_AT] ?? null;
+        $expiresAt = $raw[RegisteredClaims::EXPIRATION_TIME] ?? null;
         $issuer = $claims->get(RegisteredClaims::ISSUER);
         $audience = $claims->get(RegisteredClaims::AUDIENCE);
-        $notBefore = $claims->get(RegisteredClaims::NOT_BEFORE);
+        $notBefore = null;
+        if (array_key_exists(RegisteredClaims::NOT_BEFORE, $raw)) {
+            $notBefore = $raw[RegisteredClaims::NOT_BEFORE];
+            if (!is_int($notBefore)) {
+                return null;
+            }
+        }
         $type = $token->headers()->get('typ');
 
         if (
             !is_string($subject) || $subject === ''
-            || !$issuedAt instanceof DateTimeImmutable
-            || !$expiresAt instanceof DateTimeImmutable
+            || !is_int($issuedAt)
+            || !is_int($expiresAt)
             || !is_string($issuer) || $issuer === ''
             || !is_array($audience) || count($audience) !== 1
             || !is_string($audience[0] ?? null) || $audience[0] === ''
-            || ($notBefore !== null && !$notBefore instanceof DateTimeImmutable)
             || !is_string($type) || $type === ''
         ) {
             return null;
@@ -93,12 +105,12 @@ final class VerifiedClaimsParser
         try {
             return new Claims(
                 subject: $subject,
-                issuedAt: $issuedAt->getTimestamp(),
-                expiresAt: $expiresAt->getTimestamp(),
+                issuedAt: $issuedAt,
+                expiresAt: $expiresAt,
                 issuer: $issuer,
                 audience: $audience[0],
                 type: $type,
-                notBefore: $notBefore?->getTimestamp(),
+                notBefore: $notBefore,
                 custom: $custom,
             );
         } catch (\InvalidArgumentException) {

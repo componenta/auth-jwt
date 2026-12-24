@@ -35,13 +35,39 @@ final class VerificationFailureClassificationTest extends TestCase
         self::assertNull((new HmacSigner(self::KEY))->parse(self::token($date)));
     }
 
+    /** @return iterable<string, array{string, string|float}> */
+    public static function nonIntegerDates(): iterable
+    {
+        foreach (['iat' => 1000, 'exp' => 1100, 'nbf' => 1010] as $name => $time) {
+            yield $name . ' numeric string' => [$name, (string) $time];
+            yield $name . ' decimal notation' => [$name, (float) $time];
+            yield $name . ' fractional second' => [$name, $time + 0.5];
+        }
+    }
+
+    #[DataProvider('nonIntegerDates')]
+    public function testDatesMustRepresentWholeSecondsWithoutCoercion(string $name, string|float $value): void
+    {
+        $signer = new HmacSigner(self::KEY);
+        $token = self::token(1000, [$name => $value]);
+
+        self::assertNull($signer->parse($token));
+    }
+
     public function testValidSignatureAndClaimsStillRoundTrip(): void
     {
-        $claims = (new HmacSigner(self::KEY))->parse(self::token(1000));
+        $token = self::token(1000, ['nbf' => 1010, 'ref' => '~~~???']);
+        $payload = explode('.', $token)[1];
+        self::assertStringContainsString('-', $payload);
+        self::assertStringContainsString('_', $payload);
+
+        $claims = (new HmacSigner(self::KEY))->parse($token);
         self::assertNotNull($claims);
         self::assertSame(1000, $claims->issuedAt);
         self::assertSame(1100, $claims->expiresAt);
-        self::assertNull((new HmacSigner(str_repeat('x', 32)))->parse(self::token(1000)));
+        self::assertSame(1010, $claims->notBefore);
+        self::assertSame('~~~???', $claims->custom['ref']);
+        self::assertNull((new HmacSigner(str_repeat('x', 32)))->parse($token));
     }
 
     /** @return iterable<string, array{string}> */
@@ -113,23 +139,26 @@ final class VerificationFailureClassificationTest extends TestCase
                 && $frame['function'] === 'parse',
         ));
         self::assertCount(1, $frames);
-        self::assertCount(2, $frames[0]['args']);
-        self::assertInstanceOf(\SensitiveParameterValue::class, $frames[0]['args'][0]);
-        self::assertInstanceOf(\SensitiveParameterValue::class, $frames[0]['args'][1]);
+        $arguments = $frames[0]['args'] ?? [];
+        self::assertCount(2, $arguments);
+        self::assertInstanceOf(\SensitiveParameterValue::class, $arguments[0]);
+        self::assertInstanceOf(\SensitiveParameterValue::class, $arguments[1]);
         self::assertStringNotContainsString($token, $caught->getTraceAsString());
         self::assertStringNotContainsString(self::KEY, $caught->getTraceAsString());
     }
 
-    private static function token(mixed $issuedAt): string
+    /** @param array<string, mixed> $overrides */
+    private static function token(mixed $issuedAt, array $overrides = []): string
     {
         $headers = ['alg' => 'HS256', 'typ' => 'at+jwt'];
         $claims = [
             'sub' => '018f6d5d-3f7a-7a9b-8c2f-123456789abc',
             'iss' => 'https://issuer.example', 'aud' => 'api',
             'iat' => $issuedAt, 'exp' => 1100,
+            ...$overrides,
         ];
         $input = self::base64url(json_encode($headers, JSON_THROW_ON_ERROR))
-            . '.' . self::base64url(json_encode($claims, JSON_THROW_ON_ERROR));
+            . '.' . self::base64url(json_encode($claims, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION));
         return $input . '.' . self::base64url(hash_hmac('sha256', $input, self::KEY, true));
     }
 

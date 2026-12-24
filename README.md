@@ -3,8 +3,8 @@
 JWT access tokens with rotating opaque refresh-token families for Componenta
 Auth 5.
 
-Version 3 requires `componenta/auth ^5.0`, `componenta/auth-http ^2.0.0`,
-`componenta/identity ^1.3` and `componenta/clock ^1.2.0 || ^2.0`.
+Version 3 requires `componenta/auth ^5.0`, `componenta/auth-http ^2.2`,
+`componenta/identity ^1.3` and `componenta/clock ^2.1`.
 
 JWTs preserve the AuthenticationEvidence that established the token.
 Refresh families persist the same bounded evidence snapshot, so refresh cannot
@@ -114,6 +114,13 @@ not a precise failure timestamp. Storage errors still propagate. The explicit
 logout/revoke operation retains its existing clock dependency.
 
 ### JWT verification failures
+
+The built-in signers require `iat`, `exp` and optional `nbf` as JSON integers
+in Unix seconds, matching the issuer and the `Claims` API. This profile is
+stricter than [RFC 7519 NumericDate](https://www.rfc-editor.org/rfc/rfc7519.html#section-2),
+which also permits fractions. Numeric strings and floating-point values are
+rejected instead of silently shifting a signed time boundary. External issuers
+must send integer seconds.
 
 HMAC and RSA use the same verification boundary. Invalid encoding, unsupported
 headers, malformed NumericDate types, invalid signature, and invalid claims
